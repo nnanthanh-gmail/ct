@@ -1,0 +1,29 @@
+services:
+  ct:
+    image: postgres:15
+    container_name: ct
+    restart: always
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - ./postgres_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ct -d ct"]
+      interval: 2s
+      timeout: 5s
+      retries: 10
+
+  bot:
+    build: .
+    container_name: ct_bot
+    restart: always
+    depends_on:
+      ct:
+        condition: service_healthy
+    env_file:
+      - .env
+    volumes:
+      - .:/app

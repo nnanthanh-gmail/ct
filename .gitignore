@@ -1,0 +1,41 @@
+# Environment variables - QUAN TRỌNG: Không push lên GitHub
+.env
+
+# Database files với thông tin nhạy cảm
+postgres_data/
+init.sql
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+dist/
+build/
+
+# Virtual environments
+venv/
+env/
+ENV/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Output files
+png/
+excel/
+*.png
+*.xlsx
+*.xls
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log

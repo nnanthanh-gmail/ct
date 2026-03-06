@@ -1,0 +1,75 @@
+CREATE TABLE IF NOT EXISTS users (
+    user_id BIGINT PRIMARY KEY,
+    username VARCHAR(100),
+    role CHAR(1)
+);
+
+CREATE TABLE IF NOT EXISTS schools (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    province VARCHAR(100),
+    color VARCHAR(7) DEFAULT '#000000',
+    UNIQUE(name, province)
+);
+
+-- 🚀 LỚP HỌC - riêng biệt theo trường
+CREATE TABLE IF NOT EXISTS classes (
+    id SERIAL PRIMARY KEY,
+    school_id INTEGER NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, name),
+    FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE CASCADE
+);
+
+-- 📖 MÔN HỌC - dùng chung cho tất cả trường
+CREATE TABLE IF NOT EXISTS subjects (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(100) NOT NULL UNIQUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ⏰ KHUNG GIỜ - kích thước tiết (Sáng/Chiều, tiết số, giờ)
+CREATE TABLE IF NOT EXISTS school_slots (
+    id SERIAL PRIMARY KEY,
+    school_id INTEGER NOT NULL,
+    session VARCHAR(10) NOT NULL,       -- "Sáng" hoặc "Chiều"
+    slot_number INTEGER NOT NULL,       -- Số tiết: 1,2,3,4,5
+    time_range VARCHAR(50) NOT NULL,    -- "07:00 - 08:00"
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, session, slot_number),
+    FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE CASCADE
+);
+
+-- 📅 LỊCH DẠY - kết nối trường, tiết, ngày, lớp, môn
+CREATE TABLE IF NOT EXISTS schedules (
+    id SERIAL PRIMARY KEY,
+    school_id INTEGER NOT NULL,
+    slot_number INTEGER NOT NULL,
+    class_date DATE NOT NULL,
+    class_id INTEGER NOT NULL,          -- Foreign key đến classes
+    subject_id INTEGER,                  -- Foreign key đến subjects (NULL = môn học chưa xác định)
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (school_id, slot_number, class_date),
+    FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE CASCADE,
+    FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE,
+    FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id SERIAL PRIMARY KEY,
+    user_id BIGINT,
+    content TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 🌱 SEED DATA (TÙY CHỌN)
+-- Thêm admin users của bạn ở đây:
+-- INSERT INTO users (user_id, username, role) VALUES (YOUR_USER_ID, 'YOUR_NAME', 'a')
+-- ON CONFLICT (user_id) DO NOTHING;
+
+-- Thêm schools mẫu nếu cần:
+-- INSERT INTO schools (id, name, province, color) VALUES 
+-- (1, 'TRƯỜNG MẪU 1', 'TỈNH A', '#FF66CC'),
+-- (2, 'TRƯỜNG MẪU 2', 'TỈNH B', '#FFD700')
+-- ON CONFLICT (id) DO NOTHING;

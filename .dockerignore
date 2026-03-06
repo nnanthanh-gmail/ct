@@ -1,0 +1,9 @@
+postgres_data
+.git
+__pycache__
+.env
+png
+excel
+*.log
+.vscode
+.idea
