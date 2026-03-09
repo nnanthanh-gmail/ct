@@ -6,3 +6,4 @@ pandas
 dataframe_image
 matplotlib
 openpyxl
+numpy

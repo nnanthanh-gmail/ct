@@ -4,8 +4,13 @@ import psycopg2.pool
 import time
 import asyncio
 import re
+import random
+import hashlib
+import subprocess
+import shutil
 from functools import lru_cache
 from dotenv import load_dotenv
+from collections import defaultdict
 
 # Pre-import để giảm thời gian load khi gọi hàm
 import pandas as pd
@@ -20,6 +25,7 @@ try:
 except ImportError:
     tabulate = None
 from telegram import Update, ReplyKeyboardRemove, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.error import BadRequest
 from telegram.ext import (
     ApplicationBuilder, 
     CommandHandler, 
@@ -36,11 +42,65 @@ load_dotenv()
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PNG_DIR = os.path.join(BASE_DIR, "png")
 EXCEL_DIR = os.path.join(BASE_DIR, "excel")
+PSQL_BACKUP_DIR = os.path.join(BASE_DIR, "psql")
 os.makedirs(PNG_DIR, exist_ok=True)
 os.makedirs(EXCEL_DIR, exist_ok=True)
+os.makedirs(PSQL_BACKUP_DIR, exist_ok=True)
 
 # Connection pool cho performance tốt hơn
 _db_pool = None
+
+# Dictionary để lưu lock riêng cho từng user (tránh conflict khi cùng 1 user gửi nhiều lệnh)
+user_locks = defaultdict(asyncio.Lock)
+
+# Dictionary để lưu timeout task cho mỗi user (tự động clear state sau 5 phút không hoạt động)
+user_timeout_tasks = {}
+
+# --- BACKUP SCHEDULER ---
+backup_lock = asyncio.Lock()
+backup_task = None
+backup_pending_reason = set()
+
+# === CACHE ẢNH LỊCH TÍNH NĂNG TỐI ƯU ===
+# Cache ảnh để gửi nhanh khi người dùng bấm, thay vì tạo mới mỗi lần
+class ImageCache:
+    def __init__(self):
+        self.schedule_image_path = None  # Đường dẫn ảnh lịch
+        self.classes_cache = {}  # {filter_type: {'path': ...}}
+    
+    def is_schedule_fresh(self):
+        """Kiểm tra ảnh lịch tồn tại không (không cần check timestamp)"""
+        return self.schedule_image_path and os.path.exists(self.schedule_image_path)
+    
+    def set_schedule_image(self, path):
+        """Lưu đường dẫn ảnh lịch"""
+        self.schedule_image_path = path
+    
+    def get_schedule_image(self):
+        """Lấy đường dẫn ảnh lịch nếu tồn tại"""
+        if self.is_schedule_fresh():
+            return self.schedule_image_path
+        return None
+    
+    def is_classes_fresh(self, filter_type):
+        """Kiểm tra ảnh danh sách lớp tồn tại không"""
+        if filter_type not in self.classes_cache:
+            return False
+        cache_data = self.classes_cache[filter_type]
+        return cache_data.get('path') and os.path.exists(cache_data['path'])
+    
+    def set_classes_image(self, filter_type, path):
+        """Lưu ảnh danh sách lớp"""
+        self.classes_cache[filter_type] = {'path': path}
+    
+    def get_classes_image(self, filter_type):
+        """Lấy ảnh danh sách lớp nếu tồn tại"""
+        if self.is_classes_fresh(filter_type):
+            return self.classes_cache[filter_type]['path']
+        return None
+
+# Global cache instance
+image_cache = ImageCache()
 
 def get_db_pool():
     global _db_pool
@@ -80,6 +140,262 @@ def get_db_connection():
         return conn
     except Exception as e:
         raise Exception(f"Không thể kết nối database: {e}")
+
+
+def ensure_media_cache_table():
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS media_cache (
+                cache_key VARCHAR(100) PRIMARY KEY,
+                file_id TEXT,
+                file_unique_id TEXT,
+                local_path TEXT,
+                content_hash TEXT,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        conn.commit()
+        cur.close()
+        conn.close()
+    except Exception as e:
+        print(f"⚠️ ensure_media_cache_table error: {e}")
+
+
+def get_file_hash(file_path: str) -> str | None:
+    try:
+        if not file_path or not os.path.exists(file_path):
+            return None
+        h = hashlib.md5()
+        with open(file_path, "rb") as f:
+            for chunk in iter(lambda: f.read(8192), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except Exception:
+        return None
+
+
+def get_media_cache(cache_key: str):
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT file_id, file_unique_id, local_path, content_hash, updated_at
+            FROM media_cache
+            WHERE cache_key = %s
+            LIMIT 1
+        """, (cache_key,))
+        row = cur.fetchone()
+        cur.close()
+        conn.close()
+        return row
+    except Exception as e:
+        print(f"⚠️ get_media_cache error: {e}")
+        return None
+
+
+def upsert_media_cache(cache_key: str, file_id=None, file_unique_id=None, local_path=None, content_hash=None):
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        cur.execute("""
+            INSERT INTO media_cache (cache_key, file_id, file_unique_id, local_path, content_hash, updated_at)
+            VALUES (%s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+            ON CONFLICT (cache_key)
+            DO UPDATE SET
+                file_id = EXCLUDED.file_id,
+                file_unique_id = EXCLUDED.file_unique_id,
+                local_path = EXCLUDED.local_path,
+                content_hash = EXCLUDED.content_hash,
+                updated_at = CURRENT_TIMESTAMP
+        """, (cache_key, file_id, file_unique_id, local_path, content_hash))
+        conn.commit()
+        cur.close()
+        conn.close()
+    except Exception as e:
+        print(f"⚠️ upsert_media_cache error: {e}")
+
+
+def clear_media_cache(cache_key: str):
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        cur.execute("DELETE FROM media_cache WHERE cache_key = %s", (cache_key,))
+        conn.commit()
+        cur.close()
+        conn.close()
+    except Exception as e:
+        print(f"⚠️ clear_media_cache error: {e}")
+
+
+async def send_cached_photo(update, context, cache_key: str, caption: str = None, reply_markup=None):
+    """
+    Thứ tự:
+    1. Gửi bằng Telegram file_id (nhanh nhất)
+    2. Gửi bằng file local trên VPS
+    3. False nếu không gửi được
+    """
+    cache_row = get_media_cache(cache_key)
+
+    if cache_row:
+        file_id, file_unique_id, local_path, content_hash, updated_at = cache_row
+
+        # Ưu tiên file_id
+        if file_id:
+            try:
+                msg = await update.message.reply_photo(
+                    photo=file_id,
+                    caption=caption,
+                    reply_markup=reply_markup
+                )
+                return msg
+            except BadRequest as e:
+                print(f"⚠️ file_id lỗi, fallback local file: {e}")
+            except Exception as e:
+                print(f"⚠️ send file_id error: {e}")
+
+        # Fallback local file
+        if local_path and os.path.exists(local_path):
+            try:
+                with open(local_path, "rb") as img_file:
+                    msg = await update.message.reply_photo(
+                        photo=img_file,
+                        caption=caption,
+                        reply_markup=reply_markup
+                    )
+
+                # lưu file_id mới sau khi gửi thành công
+                if msg and msg.photo:
+                    biggest = msg.photo[-1]
+                    upsert_media_cache(
+                        cache_key=cache_key,
+                        file_id=biggest.file_id,
+                        file_unique_id=biggest.file_unique_id,
+                        local_path=local_path,
+                        content_hash=get_file_hash(local_path)
+                    )
+                return msg
+            except Exception as e:
+                print(f"⚠️ send local file error: {e}")
+
+    return None
+
+
+def create_sql_backup():
+    db_host = os.getenv("DB_HOST", "localhost")
+    db_port = os.getenv("DB_PORT", "5432")
+    db_name = os.getenv("DB_NAME")
+    db_user = os.getenv("DB_USER")
+    db_password = os.getenv("DB_PASSWORD")
+
+    if not all([db_name, db_user, db_password]):
+        raise ValueError("Thiếu DB_NAME / DB_USER / DB_PASSWORD trong .env")
+
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    backup_path = os.path.join(PSQL_BACKUP_DIR, f"backup_{ts}.sql")
+
+    env = os.environ.copy()
+    env["PGPASSWORD"] = db_password
+
+    def resolve_pg_dump_executable() -> str:
+        # 1) Ưu tiên biến môi trường nếu user cấu hình sẵn
+        env_path = os.getenv("PG_DUMP_PATH", "").strip()
+        if env_path and os.path.exists(env_path):
+            return env_path
+
+        # 2) Tìm trong PATH
+        found = shutil.which("pg_dump") or shutil.which("pg_dump.exe")
+        if found:
+            return found
+
+        # 3) Dò các vị trí thường gặp trên Windows
+        common_candidates = []
+        for ver in ["17", "16", "15", "14", "13", "12"]:
+            common_candidates.append(fr"C:\Program Files\PostgreSQL\{ver}\bin\pg_dump.exe")
+            common_candidates.append(fr"C:\Program Files (x86)\PostgreSQL\{ver}\bin\pg_dump.exe")
+
+        for candidate in common_candidates:
+            if os.path.exists(candidate):
+                return candidate
+
+        raise FileNotFoundError(
+            "Không tìm thấy pg_dump. Hãy cài PostgreSQL client hoặc set PG_DUMP_PATH trong .env"
+        )
+
+    pg_dump_exe = resolve_pg_dump_executable()
+
+    cmd = [
+        pg_dump_exe,
+        "-h", db_host,
+        "-p", str(db_port),
+        "-U", db_user,
+        "-d", db_name,
+        "-f", backup_path
+    ]
+
+    result = subprocess.run(cmd, env=env, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise RuntimeError(f"pg_dump lỗi: {result.stderr.strip()}")
+
+    return backup_path
+
+
+async def send_backup_to_telegram(context: ContextTypes.DEFAULT_TYPE, backup_path: str, note: str = ""):
+    backup_chat_id = os.getenv("BACKUP_CHAT_ID")
+    if not backup_chat_id:
+        raise ValueError("Thiếu BACKUP_CHAT_ID trong .env")
+
+    caption = f"🗄️ Backup PostgreSQL\n📄 {os.path.basename(backup_path)}"
+    if note:
+        caption += f"\n📝 {note}"
+
+    with open(backup_path, "rb") as f:
+        await context.bot.send_document(
+            chat_id=backup_chat_id,
+            document=f,
+            filename=os.path.basename(backup_path),
+            caption=caption
+        )
+
+
+async def backup_database_to_channel(context: ContextTypes.DEFAULT_TYPE, note: str = ""):
+    async with backup_lock:
+        backup_path = await asyncio.to_thread(create_sql_backup)
+        await send_backup_to_telegram(context, backup_path, note=note)
+        return backup_path
+
+
+async def schedule_delayed_backup(context: ContextTypes.DEFAULT_TYPE, reason: str = "Dữ liệu thay đổi"):
+    global backup_task, backup_pending_reason
+
+    backup_pending_reason.add(reason)
+
+    if backup_task and not backup_task.done():
+        return
+
+    async def _runner():
+        global backup_task, backup_pending_reason
+        try:
+            await asyncio.sleep(30)
+            note = "; ".join(sorted(backup_pending_reason))
+            backup_pending_reason.clear()
+            await backup_database_to_channel(context, note=note)
+        except Exception as e:
+            print(f"❌ Backup scheduler error: {e}")
+        finally:
+            backup_task = None
+
+    backup_task = asyncio.create_task(_runner())
+
+
+async def backup_now(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    try:
+        msg = await update.message.reply_text("⏳ Đang tạo backup...")
+        backup_path = await backup_database_to_channel(context, note="Backup thủ công")
+        await msg.edit_text(f"✅ Đã backup: {os.path.basename(backup_path)}")
+    except Exception as e:
+        await update.message.reply_text(f"❌ Backup lỗi: {e}")
 
 # --- LƯU TIN NHẮN VÀO DATABASE (BẤT ĐỒNG BỘ) ---
 async def log_message_async(user_id, text):
@@ -191,6 +507,14 @@ def table_has_column(cur, table_name: str, column_name: str) -> bool:
     )
     return cur.fetchone() is not None
 
+# === HELPER INVALIDATE CACHE KHI DỮ LIỆU THAY ĐỔI ===
+def invalidate_schedule_cache():
+    """Clear cache ảnh khi dữ liệu thay đổi - lần tiếp theo sẽ tạo ảnh mới"""
+    image_cache.schedule_image_path = None
+    image_cache.classes_cache.clear()
+    clear_media_cache("schedule_current_week")
+
+
 def parse_int_list(input_str: str):
     """Parse list like '1 2 5', '1,3,5', '1-5', or mixed '1 3-5,7'."""
     tokens = re.split(r"[\s,]+", input_str.strip())
@@ -227,6 +551,48 @@ def parse_date_str(date_str: str):
         except ValueError:
             continue
     return None
+
+async def clear_user_state_after_timeout(user_id: int, context: ContextTypes.DEFAULT_TYPE, timeout_seconds: int = 300):
+    """Tự động xóa state của user sau khi timeout (mặc định 5 phút)"""
+    await asyncio.sleep(timeout_seconds)
+    
+    # Xóa tất cả waiting flags
+    waiting_keys = [k for k in context.user_data.keys() if k.startswith('waiting_for_')]
+    for key in waiting_keys:
+        context.user_data.pop(key, None)
+    
+    # Remove timeout task
+    user_timeout_tasks.pop(user_id, None)
+    
+    print(f"⏰ Timeout: Đã clear state cho user {user_id}")
+
+def reset_user_timeout(user_id: int, context: ContextTypes.DEFAULT_TYPE):
+    """Reset timeout cho user - hủy timeout cũ và tạo mới"""
+    # Hủy timeout task cũ nếu có
+    if user_id in user_timeout_tasks:
+        user_timeout_tasks[user_id].cancel()
+    
+    # Tạo timeout task mới
+    task = asyncio.create_task(clear_user_state_after_timeout(user_id, context))
+    user_timeout_tasks[user_id] = task
+
+def with_user_lock(func):
+    """Decorator để đảm bảo mỗi user chỉ xử lý 1 lệnh tại 1 thời điểm"""
+    async def wrapper(update: Update, context: ContextTypes.DEFAULT_TYPE, *args, **kwargs):
+        user_id = update.effective_user.id
+        lock = user_locks[user_id]
+        
+        # Thử acquire lock, nếu đang bận thì thông báo
+        if lock.locked():
+            await update.message.reply_text("⏳ Bạn đang có lệnh đang xử lý. Vui lòng đợi hoàn tất!")
+            return
+        
+        async with lock:
+            # Reset timeout mỗi khi user có hoạt động
+            reset_user_timeout(user_id, context)
+            return await func(update, context, *args, **kwargs)
+    
+    return wrapper
 
 def ensure_schedule_schema(cur):
     """Đảm bảo schedules có cột session để phân biệt Sáng/Chiều."""
@@ -277,12 +643,23 @@ def ensure_schedule_schema(cur):
             except Exception:
                 pass
 
-    # Drop old constraint and create new one with session
+    # Drop ALL old constraints (cả cũ lẫn mới) để tránh conflict
     try:
         cur.execute("ALTER TABLE schedules DROP CONSTRAINT IF EXISTS schedules_unique")
     except Exception:
         pass
     
+    try:
+        cur.execute("ALTER TABLE schedules DROP CONSTRAINT IF EXISTS schedules_school_id_slot_number_class_date_key")
+    except Exception:
+        pass
+    
+    try:
+        cur.execute("ALTER TABLE schedules DROP CONSTRAINT IF EXISTS schedules_school_id_slot_number_class_date_session_key")
+    except Exception:
+        pass
+    
+    # Tạo constraint mới có session (cho phép sáng + chiều cùng ngày)
     try:
         cur.execute("ALTER TABLE schedules ADD CONSTRAINT schedules_unique UNIQUE (school_id, slot_number, class_date, session)")
     except Exception:
@@ -307,7 +684,7 @@ def get_color_keyboard(excluded_colors=None):
     return InlineKeyboardMarkup(keyboard)
 
 def _get_period_selection_keyboard(selected_periods=None):
-    """Tạo keyboard chọn tiết với highlight cho tiết đã chọn"""
+    """Tạo keyboard chọn 1 tiết với highlight cho tiết đã chọn"""
     if selected_periods is None:
         selected_periods = []
     
@@ -326,7 +703,6 @@ def _get_period_selection_keyboard(selected_periods=None):
         buttons.append(InlineKeyboardButton(btn_text, callback_data=f"session_select_period:{period}"))
     
     keyboard = [buttons[i:i+2] for i in range(0, len(buttons), 2)]
-    keyboard.append([InlineKeyboardButton("✅ Xong chọn tiết", callback_data="session_period_done")])
     return InlineKeyboardMarkup(keyboard)
 
 def format_time_range_for_display(time_range):
@@ -361,7 +737,7 @@ async def _show_period_selection_keyboard(query, context):
     period_display = "🌅 Sáng" if period_type == 'sang' else "🌤️ Chiều"
     
     reply_markup = _get_period_selection_keyboard([])
-    await query.message.reply_text(f"📚 Chọn tiết {period_display} (có thể chọn nhiều):", reply_markup=reply_markup)
+    await query.message.reply_text(f"📚 Chọn 1 tiết {period_display}:", reply_markup=reply_markup)
 
 async def _update_period_selection_keyboard(query, context):
     """Cập nhật keyboard với tiết đã chọn được highlight"""
@@ -371,9 +747,414 @@ async def _update_period_selection_keyboard(query, context):
     
     reply_markup = _get_period_selection_keyboard(selected_periods)
     await query.edit_message_text(
-        text=f"📚 Chọn tiết {period_display} (có thể chọn nhiều):\nĐã chọn: Tiết {', '.join(sorted(selected_periods)) if selected_periods else 'chưa chọn'}",
+        text=f"📚 Chọn 1 tiết {period_display}:\nĐã chọn: Tiết {selected_periods[0] if selected_periods else 'chưa chọn'}",
         reply_markup=reply_markup
     )
+
+# --- DATA VALIDATION & MANAGEMENT UTILITIES ---
+class ValidationError(Exception):
+    """Custom exception để validate data"""
+    pass
+
+def validate_user_id(user_id) -> bool:
+    """Validate user ID (phải là số dương)"""
+    if not isinstance(user_id, int):
+        try:
+            user_id = int(str(user_id).strip())
+        except (ValueError, TypeError):
+            raise ValidationError("Telegram ID phải là số hợp lệ")
+    if user_id <= 0:
+        raise ValidationError("Telegram ID phải là số dương")
+    return True
+
+def validate_user_role(role: str) -> bool:
+    """Validate user role"""
+    valid_roles = ['a', 'c']  # 'a' = admin, 'c' = staff
+    if not role or role.strip().lower() not in valid_roles:
+        raise ValidationError(f"Role phải là 'a' (Admin) hoặc 'c' (Staff)")
+    return True
+
+def validate_school_name(name: str) -> bool:
+    """Validate school name"""
+    name = name.strip()
+    if not name:
+        raise ValidationError("Tên trường không được để trống")
+    if len(name) > 255:
+        raise ValidationError("Tên trường không được vượt quá 255 ký tự")
+    if len(name) < 2:
+        raise ValidationError("Tên trường phải có ít nhất 2 ký tự")
+    return True
+
+def validate_province(province: str) -> bool:
+    """Validate province/city name"""
+    province = province.strip()
+    if not province:
+        raise ValidationError("Tỉnh/TP không được để trống")
+    if len(province) > 100:
+        raise ValidationError("Tỉnh/TP không được vượt quá 100 ký tự")
+    return True
+
+def validate_school_color(color_hex: str) -> bool:
+    """Validate hex color code"""
+    if not color_hex:
+        raise ValidationError("Màu không được để trống")
+    color_hex = color_hex.strip()
+    if not color_hex.startswith('#'):
+        raise ValidationError("Mã màu phải bắt đầu bằng #")
+    if len(color_hex) != 7:
+        raise ValidationError("Mã màu hex không hợp lệ (phải có 6 chữ số)")
+    try:
+        int(color_hex[1:], 16)
+    except ValueError:
+        raise ValidationError("Mã màu hex không hợp lệ")
+    return True
+
+def validate_period_type(period_type: str) -> bool:
+    """Validate period/buổi type"""
+    valid_types = ['sang', 'chiều', 'sáng', 'chiều']
+    period_normalized = period_type.strip().lower()
+    if period_normalized not in valid_types:
+        raise ValidationError("Buổi phải là 'Sáng' hoặc 'Chiều'")
+    return True
+
+def validate_slot_number(slot: int) -> bool:
+    """Validate slot/tiết number (1-5)"""
+    try:
+        slot_num = int(slot)
+    except (ValueError, TypeError):
+        raise ValidationError("Tiết phải là số từ 1 đến 5")
+    if not (1 <= slot_num <= 5):
+        raise ValidationError("Tiết phải từ 1 đến 5")
+    return True
+
+def validate_time_format(time_str: str) -> tuple:
+    """Validate & parse time format, return (start_time, end_time)
+    Accepts: 7:00-8:00, 07:00-08:00, 7-8, 7h-8h, etc"""
+    time_str = time_str.strip()
+    if not time_str or '-' not in time_str:
+        raise ValidationError("Định dạng giờ sai. VD: 7:00-8:00 hoặc 7-8")
+    
+    parts = time_str.split('-')
+    if len(parts) != 2:
+        raise ValidationError("Phải có đúng một dấu gạch ngang (-)")
+    
+    try:
+        # Parse start time
+        start_raw = parts[0].strip().replace('h', ':').replace(':', ':')
+        if ':' not in start_raw:
+            start_raw = f"{start_raw}:00"
+        start_parts = start_raw.split(':')
+        start_hour = int(start_parts[0])
+        start_min = int(start_parts[1]) if len(start_parts) > 1 else 0
+        
+        # Parse end time
+        end_raw = parts[1].strip().replace('h', ':').replace(':', ':')
+        if ':' not in end_raw:
+            end_raw = f"{end_raw}:00"
+        end_parts = end_raw.split(':')
+        end_hour = int(end_parts[0])
+        end_min = int(end_parts[1]) if len(end_parts) > 1 else 0
+        
+        # Validate ranges
+        if not (0 <= start_hour < 24):
+            raise ValidationError("Giờ bắt đầu phải từ 0-23")
+        if not (0 <= end_hour < 24):
+            raise ValidationError("Giờ kết thúc phải từ 0-23")
+        if not (0 <= start_min < 60):
+            raise ValidationError("Phút bắt đầu phải từ 0-59")
+        if not (0 <= end_min < 60):
+            raise ValidationError("Phút kết thúc phải từ 0-59")
+        
+        # Check that end > start
+        start_total = start_hour * 60 + start_min
+        end_total = end_hour * 60 + end_min
+        if end_total <= start_total:
+            raise ValidationError("Giờ kết thúc phải sau giờ bắt đầu")
+        
+        # Return formatted times
+        return (f"{start_hour:02d}:{start_min:02d}", f"{end_hour:02d}:{end_min:02d}")
+    except ValidationError:
+        raise
+    except Exception as e:
+        raise ValidationError(f"Định dạng giờ không hợp lệ: {str(e)}")
+
+def validate_class_name(class_name: str) -> bool:
+    """Validate class name"""
+    class_name = class_name.strip()
+    if not class_name:
+        raise ValidationError("Tên lớp không được để trống")
+    if len(class_name) > 100:
+        raise ValidationError("Tên lớp không được vượt quá 100 ký tự")
+    return True
+
+def validate_subject_name(subject_name: str) -> bool:
+    """Validate subject name"""
+    subject_name = subject_name.strip()
+    if not subject_name:
+        raise ValidationError("Tên môn học không được để trống")
+    if len(subject_name) > 100:
+        raise ValidationError("Tên môn học không được vượt quá 100 ký tự")
+    return True
+
+def validate_date(date_input) -> date:
+    """Validate & parse date input"""
+    from datetime import datetime, date as date_cls
+    
+    if isinstance(date_input, date_cls):
+        return date_input
+    if isinstance(date_input, datetime):
+        return date_input.date()
+    
+    date_str = str(date_input).strip()
+    parsed_date = parse_date_str(date_str)
+    if not parsed_date:
+        raise ValidationError("Định dạng ngày không hợp lệ. VD: 25/02/2026, 25-2-26, 25/2")
+    
+    # Check that date is in valid range (not too far in past or future)
+    today = datetime.now().date()
+    min_date = today - timedelta(days=365)
+    max_date = today + timedelta(days=365)
+    if not (min_date <= parsed_date <= max_date):
+        raise ValidationError(f"Ngày phải trong khoảng {min_date.strftime('%d/%m/%Y')} - {max_date.strftime('%d/%m/%Y')}")
+    
+    return parsed_date
+
+# --- DATABASE HELPER FUNCTIONS FOR DATA INTEGRITY ---
+def check_user_exists(user_id: int, cur=None) -> bool:
+    """Check if user exists in database"""
+    own_conn = False
+    try:
+        if cur is None:
+            conn = get_db_connection()
+            cur = conn.cursor()
+            own_conn = True
+        
+        cur.execute("SELECT 1 FROM users WHERE user_id = %s LIMIT 1", (user_id,))
+        exists = cur.fetchone() is not None
+        return exists
+    finally:
+        if own_conn:
+            cur.close()
+            conn.close()
+
+def check_school_exists(school_id: int, cur=None) -> bool:
+    """Check if school exists"""
+    own_conn = False
+    try:
+        if cur is None:
+            conn = get_db_connection()
+            cur = conn.cursor()
+            own_conn = True
+        
+        cur.execute("SELECT 1 FROM schools WHERE id = %s LIMIT 1", (school_id,))
+        exists = cur.fetchone() is not None
+        return exists
+    finally:
+        if own_conn:
+            cur.close()
+            conn.close()
+
+def check_school_name_exists(name: str, exclude_id: int = None, cur=None) -> bool:
+    """Check if school name already exists (for duplicate prevention)"""
+    own_conn = False
+    try:
+        if cur is None:
+            conn = get_db_connection()
+            cur = conn.cursor()
+            own_conn = True
+        
+        if exclude_id:
+            cur.execute("SELECT 1 FROM schools WHERE name = %s AND id != %s LIMIT 1", (name, exclude_id))
+        else:
+            cur.execute("SELECT 1 FROM schools WHERE name = %s LIMIT 1", (name,))
+        exists = cur.fetchone() is not None
+        return exists
+    finally:
+        if own_conn:
+            cur.close()
+            conn.close()
+
+def check_subject_exists(subject_id: int, cur=None) -> bool:
+    """Check if subject exists"""
+    own_conn = False
+    try:
+        if cur is None:
+            conn = get_db_connection()
+            cur = conn.cursor()
+            own_conn = True
+        
+        cur.execute("SELECT 1 FROM subjects WHERE id = %s LIMIT 1", (subject_id,))
+        exists = cur.fetchone() is not None
+        return exists
+    finally:
+        if own_conn:
+            cur.close()
+            conn.close()
+
+def check_class_exists(class_id: int, cur=None) -> bool:
+    """Check if class exists"""
+    own_conn = False
+    try:
+        if cur is None:
+            conn = get_db_connection()
+            cur = conn.cursor()
+            own_conn = True
+        
+        cur.execute("SELECT 1 FROM classes WHERE id = %s LIMIT 1", (class_id,))
+        exists = cur.fetchone() is not None
+        return exists
+    finally:
+        if own_conn:
+            cur.close()
+            conn.close()
+
+def check_schedule_slot_exists(school_id: int, slot_number: int, class_date: date, session: str, cur=None) -> bool:
+    """Check if schedule slot already exists"""
+    own_conn = False
+    try:
+        if cur is None:
+            conn = get_db_connection()
+            cur = conn.cursor()
+            own_conn = True
+        
+        cur.execute("""
+            SELECT 1 FROM schedules 
+            WHERE school_id = %s AND slot_number = %s AND class_date = %s AND session = %s 
+            LIMIT 1
+        """, (school_id, slot_number, class_date, session))
+        exists = cur.fetchone() is not None
+        return exists
+    finally:
+        if own_conn:
+            cur.close()
+            conn.close()
+
+def check_school_slot_exists(school_id: int, session: str, slot_number: int, cur=None) -> bool:
+    """Check if school slot (khung giờ) exists"""
+    own_conn = False
+    try:
+        if cur is None:
+            conn = get_db_connection()
+            cur = conn.cursor()
+            own_conn = True
+        
+        cur.execute("""
+            SELECT 1 FROM school_slots 
+            WHERE school_id = %s AND session = %s AND slot_number = %s 
+            LIMIT 1
+        """, (school_id, session, slot_number))
+        exists = cur.fetchone() is not None
+        return exists
+    finally:
+        if own_conn:
+            cur.close()
+            conn.close()
+
+# --- SAFE DATABASE OPERATIONS WITH RETRY ---
+async def safe_db_insert(table: str, data_dict: dict, conflict_key: str = None, max_retries: int = 3) -> bool:
+    """Safe database insert with retry logic and error handling
+    
+    Args:
+        table: Table name
+        data_dict: Dictionary of column:value pairs
+        conflict_key: Optional column name for conflict handling
+        max_retries: Maximum retry attempts
+    
+    Returns:
+        True if successful, False otherwise
+    """
+    if not data_dict:
+        return False
+    
+    columns = ", ".join(data_dict.keys())
+    placeholders = ", ".join(["%s"] * len(data_dict))
+    values = tuple(data_dict.values())
+    
+    query = f"INSERT INTO {table} ({columns}) VALUES ({placeholders})"
+    if conflict_key:
+        query += f" ON CONFLICT ({conflict_key}) DO NOTHING"
+    
+    for attempt in range(max_retries):
+        try:
+            conn = get_db_connection()
+            cur = conn.cursor()
+            cur.execute(query, values)
+            conn.commit()
+            cur.close()
+            conn.close()
+            return True
+        except psycopg2.IntegrityError as e:
+            conn.rollback() if conn else None
+            print(f"⚠️ Integrity error (attempt {attempt+1}/{max_retries}): {e}")
+            if attempt < max_retries - 1:
+                await asyncio.sleep(0.5 * (attempt + 1))
+            else:
+                return False
+        except Exception as e:
+            conn.rollback() if conn else None
+            print(f"❌ DB insert error (attempt {attempt+1}/{max_retries}): {e}")
+            if attempt < max_retries - 1:
+                await asyncio.sleep(0.5 * (attempt + 1))
+            else:
+                return False
+        finally:
+            try:
+                if cur:
+                    cur.close()
+                if conn:
+                    conn.close()
+            except:
+                pass
+    
+    return False
+
+async def safe_db_update(table: str, data_dict: dict, where_dict: dict, max_retries: int = 3) -> bool:
+    """Safe database update with retry logic
+    
+    Args:
+        table: Table name
+        data_dict: Dictionary of column:value pairs to update
+        where_dict: Dictionary for WHERE clause
+        max_retries: Maximum retry attempts
+    
+    Returns:
+        True if successful, False otherwise
+    """
+    if not data_dict or not where_dict:
+        return False
+    
+    set_clause = ", ".join([f"{k} = %s" for k in data_dict.keys()])
+    where_clause = " AND ".join([f"{k} = %s" for k in where_dict.keys()])
+    
+    values = tuple(list(data_dict.values()) + list(where_dict.values()))
+    query = f"UPDATE {table} SET {set_clause} WHERE {where_clause}"
+    
+    for attempt in range(max_retries):
+        try:
+            conn = get_db_connection()
+            cur = conn.cursor()
+            cur.execute(query, values)
+            conn.commit()
+            cur.close()
+            conn.close()
+            return True
+        except Exception as e:
+            conn.rollback() if conn else None
+            print(f"⚠️ DB update error (attempt {attempt+1}/{max_retries}): {e}")
+            if attempt < max_retries - 1:
+                await asyncio.sleep(0.5 * (attempt + 1))
+            else:
+                return False
+        finally:
+            try:
+                if cur:
+                    cur.close()
+                if conn:
+                    conn.close()
+            except:
+                pass
+    
+    return False
 
 # --- LỆNH KIỂM TRA (PING) ---
 async def ping(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -393,6 +1174,153 @@ async def ping(update: Update, context: ContextTypes.DEFAULT_TYPE):
     latency = int((time.time() - start_time) * 1000)
     await update.message.reply_text(f"🤖 Bot đang chạy!\n⚡ Phản hồi: {latency}ms\n🗄️ Database: {db_status}")
 
+# --- AUDIT LOGGING & ROLE-BASED PERMISSIONS ---
+async def audit_log(user_id: int, action: str, details: str, status: str = "SUCCESS"):
+    """Log user actions for audit trail"""
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        
+        # Create audit table if needed
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS audit_logs (
+                id SERIAL PRIMARY KEY,
+                user_id BIGINT NOT NULL,
+                action VARCHAR(100) NOT NULL,
+                details TEXT,
+                status VARCHAR(20),
+                timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        
+        cur.execute("""
+            INSERT INTO audit_logs (user_id, action, details, status)
+            VALUES (%s, %s, %s, %s)
+        """, (user_id, action, details, status))
+        
+        conn.commit()
+        cur.close()
+        conn.close()
+    except Exception as e:
+        print(f"⚠️ Audit log error: {e}")
+
+def check_permission(user_id: int, required_role: str = 'a') -> bool:
+    """Check if user has required permission (role: 'a'=admin, 'c'=staff)"""
+    try:
+        user_role = get_user_role(user_id)
+        if required_role == 'a':  # Admin only
+            return user_role == 'a'
+        elif required_role == 'c':  # Staff or above
+            return user_role in ['a', 'c']
+        else:
+            return True  # No permission required
+    except:
+        return False
+
+async def check_permission_async(update: Update, required_role: str = 'a') -> bool:
+    """Async wrapper for permission check with error message"""
+    user_id = update.effective_user.id
+    if not check_permission(user_id, required_role):
+        role_text = "Admin" if required_role == 'a' else "Staff"
+        await update.message.reply_text(f"❌ Bạn không có quyền. Cần: {role_text}", reply_markup=ReplyKeyboardRemove())
+        await audit_log(user_id, "DENIED", f"Permission denied (required: {required_role})", "DENIED")
+        return False
+    return True
+
+# --- ENHANCED EDIT COMMAND VALIDATORS ---
+async def validate_school_edit_input(update: Update, context: ContextTypes.DEFAULT_TYPE, input_str: str) -> bool:
+    """Validate school edit operation with all checks"""
+    school_id = context.user_data.get('school_edit_id')
+    user_id = update.effective_user.id
+    
+    # Check permission
+    if not await check_permission_async(update, 'a'):
+        return False
+    
+    # Check school exists
+    if not school_id or not check_school_exists(school_id):
+        await update.message.reply_text("❌ Trường không tồn tại")
+        await audit_log(user_id, "EDIT_SCHOOL", f"School ID {school_id} not found", "FAILED")
+        return False
+    
+    # Parse and validate input
+    if '-' not in input_str:
+        await update.message.reply_text("❌ Format: Tên Trường - Tỉnh/TP\nVD: ABC School - Hà Nội")
+        return False
+    
+    parts = input_str.split('-', 1)
+    name = parts[0].strip()
+    province = parts[1].strip()
+    
+    # Validate name and province
+    try:
+        validate_school_name(name)
+        validate_province(province)
+    except ValidationError as e:
+        await update.message.reply_text(f"❌ {str(e)}")
+        return False
+    
+    # Check if new name already exists (excluding current school)
+    if check_school_name_exists(name, exclude_id=school_id):
+        await update.message.reply_text(f"❌ Tên trường '{name}' đã tồn tại")
+        return False
+    
+    # Log successful validation
+    await audit_log(user_id, "EDIT_SCHOOL_VALIDATE", f"School {school_id}: {name}, {province}", "SUCCESS")
+    return True
+
+async def validate_session_edit_input(update: Update, context: ContextTypes.DEFAULT_TYPE, input_str: str) -> bool:
+    """Validate khung giờ edit operation"""
+    session_id = context.user_data.get('session_edit_id')
+    user_id = update.effective_user.id
+    
+    # Check permission
+    if not await check_permission_async(update, 'a'):
+        return False
+    
+    # Check session exists
+    if not session_id:
+        await update.message.reply_text("❌ Khung giờ không tồn tại")
+        return False
+    
+    # Parse input
+    parts = [p.strip() for p in input_str.split('|')]
+    if len(parts) != 3:
+        await update.message.reply_text("❌ Format: Tên | Thời gian bắt đầu | Thời gian kết thúc\nVD: Tiết 1 | 7:00 | 8:00")
+        return False
+    
+    name, start_input, end_input = parts
+    
+    # Validate name
+    if not name or len(name) > 100:
+        await update.message.reply_text("❌ Tên khung giờ không hợp lệ (1-100 ký tự)")
+        return False
+    
+    # Validate time format
+    try:
+        start_time, end_time = validate_time_format(f"{start_input}-{end_input}")
+    except ValidationError as e:
+        await update.message.reply_text(f"❌ {str(e)}")
+        return False
+    
+    await audit_log(user_id, "EDIT_SESSION_VALIDATE", f"Session {session_id}: {name} ({start_time}-{end_time})", "SUCCESS")
+    return True
+
+# --- READ COMMAND PERMISSION CHECKS ---
+async def check_read_permission(update: Update, command: str) -> bool:
+    """Check read permission - all authenticated users can read"""
+    user_id = update.effective_user.id
+    user_role = get_user_role(user_id)
+    
+    if not user_role:
+        await update.message.reply_text("❌ Bạn chưa được cấp quyền truy cập", reply_markup=ReplyKeyboardRemove())
+        return False
+    
+    await audit_log(user_id, f"READ_{command.upper()}", "", "SUCCESS")
+    return True
+
+
+
 async def _auto_populate_schedule_from_previous_week(monday_date):
     """Tự động thêm lịch từ tuần có lịch gần nhất vào tuần hiện tại"""
     # Tạm vô hiệu hóa - cần dữ liệu class_id để populate
@@ -402,6 +1330,53 @@ async def _auto_populate_schedule_from_previous_week(monday_date):
 # --- HIỂN THỊ LỊCH TỔNG ---
 async def show_full_schedule(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
+
+    keyboard = [
+        [InlineKeyboardButton("➕ Thêm", callback_data="menu:addclass"),
+         InlineKeyboardButton("✏️ Sửa", callback_data="menu:editclass")],
+        [InlineKeyboardButton("🗑️ Xóa", callback_data="menu:delclass"),
+         InlineKeyboardButton("📊 Tất cả", callback_data="menu:classes")]
+    ]
+    reply_markup = InlineKeyboardMarkup(keyboard)
+
+    # Permission check
+    if not await check_read_permission(update, "schedule"):
+        return
+    
+    # 1) thử gửi bằng file_id/local_path trong DB trước
+    sent = await send_cached_photo(
+        update,
+        context,
+        cache_key="schedule_current_week",
+        caption="🗓️ Lịch dạy + 📋 Khung giờ",
+        reply_markup=reply_markup
+    )
+    if sent:
+        return
+
+    # 2) fallback path trong RAM nếu còn
+    cached_img = image_cache.get_schedule_image()
+    if cached_img and os.path.exists(cached_img):
+        try:
+            with open(cached_img, "rb") as img_file:
+                msg = await update.message.reply_photo(
+                    photo=img_file,
+                    caption="🗓️ Lịch dạy + 📋 Khung giờ",
+                    reply_markup=reply_markup
+                )
+
+            if msg and msg.photo:
+                biggest = msg.photo[-1]
+                upsert_media_cache(
+                    cache_key="schedule_current_week",
+                    file_id=biggest.file_id,
+                    file_unique_id=biggest.file_unique_id,
+                    local_path=cached_img,
+                    content_hash=get_file_hash(cached_img)
+                )
+            return
+        except Exception:
+            pass
     
     # Gửi typing action ngay lập tức
     await update.message.chat.send_action(action="typing")
@@ -594,11 +1569,24 @@ async def show_full_schedule(update: Update, context: ContextTypes.DEFAULT_TYPE)
             plt.savefig(img_path, bbox_inches='tight', dpi=200, facecolor=fig_only.get_facecolor())
             plt.close(fig_only)
 
+            # Lưu cache RAM + DB cho lần gửi sau nhanh hơn
+            image_cache.set_schedule_image(img_path)
+            
             with open(img_path, "rb") as img_file:
-                await update.message.reply_photo(
-                    img_file,
+                msg = await update.message.reply_photo(
+                    photo=img_file,
                     caption=f"🗓️ Tuần {week_label}: không có lịch dạy\n📋 Khung giờ bên dưới",
-                    reply_markup=ReplyKeyboardRemove()
+                    reply_markup=reply_markup
+                )
+
+            if msg and msg.photo:
+                biggest = msg.photo[-1]
+                upsert_media_cache(
+                    cache_key="schedule_current_week",
+                    file_id=biggest.file_id,
+                    file_unique_id=biggest.file_unique_id,
+                    local_path=img_path,
+                    content_hash=get_file_hash(img_path)
                 )
             return
 
@@ -641,6 +1629,11 @@ async def show_full_schedule(update: Update, context: ContextTypes.DEFAULT_TYPE)
                     cell.set_width(0.18)
                 elif j == 1:
                     cell.set_width(0.10)
+            # Tô màu xanh chữ trắng cho header cột ngày (T2, T3, T4, T5, T6)
+            for col_idx in range(2, len(df.columns)):
+                cell = tbl_top[0, col_idx]
+                cell.set_facecolor('#344979')
+                cell.set_text_props(color='white', weight='bold')
             for row_idx, slot_key in enumerate(sorted_slot_keys):
                 for col_idx, d in enumerate(week_dates):
                     key = (slot_key, d)
@@ -683,12 +1676,28 @@ async def show_full_schedule(update: Update, context: ContextTypes.DEFAULT_TYPE)
             plt.savefig(img_path, bbox_inches='tight', dpi=200, facecolor=fig_combined.get_facecolor())
             plt.close(fig_combined)
             fig_combined = None
+            
+            # Lưu ảnh vào cache để gửi nhanh lần sau
+            image_cache.set_schedule_image(img_path)
+
+            # Lưu ảnh vào cache RAM
+            image_cache.set_schedule_image(img_path)
 
             with open(img_path, "rb") as img_file:
-                await update.message.reply_photo(
-                    img_file,
+                msg = await update.message.reply_photo(
+                    photo=img_file,
                     caption="🗓️ Lịch dạy + 📋 Khung giờ",
-                    reply_markup=ReplyKeyboardRemove()
+                    reply_markup=reply_markup
+                )
+
+            if msg and msg.photo:
+                biggest = msg.photo[-1]
+                upsert_media_cache(
+                    cache_key="schedule_current_week",
+                    file_id=biggest.file_id,
+                    file_unique_id=biggest.file_unique_id,
+                    local_path=img_path,
+                    content_hash=get_file_hash(img_path)
                 )
         finally:
             if fig_combined is not None:
@@ -698,6 +1707,7 @@ async def show_full_schedule(update: Update, context: ContextTypes.DEFAULT_TYPE)
         await update.message.reply_text(f"❌ Lỗi: {e}")
 
 # --- QUẢN LÝ USER (COMMAND) ---
+@with_user_lock
 async def adduser(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     
@@ -747,12 +1757,20 @@ async def _process_user_add(update: Update, context: ContextTypes.DEFAULT_TYPE, 
     user_id_input = user_id_input.strip()
     print(f"DEBUG: _process_user_add called with input={user_id_input}")
     
-    if not user_id_input.isdigit():
-        print(f"DEBUG: input is not digit")
-        await update.message.reply_text("❌ Telegram ID phải là số. Thử lại:")
+    # VALIDATION: Check user ID format
+    try:
+        validate_user_id(user_id_input)
+    except ValidationError as e:
+        await update.message.reply_text(f"❌ {str(e)} Thử lại:")
         return
     
     new_user_id = int(user_id_input)
+    
+    # VALIDATION: Check if user already exists
+    if check_user_exists(new_user_id):
+        await update.message.reply_text(f"❌ User ID {new_user_id} đã tồn tại. Thử ID khác:")
+        return
+    
     context.user_data['waiting_for_user_add_id'] = False
     context.user_data['user_add_id'] = new_user_id
     print(f"DEBUG: set user_add_id to {new_user_id}")
@@ -762,6 +1780,17 @@ async def _process_user_add(update: Update, context: ContextTypes.DEFAULT_TYPE, 
 
 async def message_handler_user_add_name(update: Update, context: ContextTypes.DEFAULT_TYPE, input_str: str = None):
     username = (input_str or update.message.text).strip()
+    
+    # VALIDATION: Check username
+    try:
+        if not username or len(username) < 2:
+            raise ValidationError("Tên người dùng phải có ít nhất 2 ký tự")
+        if len(username) > 100:
+            raise ValidationError("Tên người dùng không được vượt quá 100 ký tự")
+    except ValidationError as e:
+        await update.message.reply_text(f"❌ {str(e)} Thử lại:")
+        return
+    
     context.user_data['waiting_for_user_add_name'] = False
     context.user_data['user_add_name'] = username
     
@@ -785,6 +1814,7 @@ def get_button_name(callback_data: str) -> str:
         "menu:sessions": "⏰ Khung giờ",
         "menu:subjects": "📖 Môn học",
         "menu:adduser": "👤 Người dùng",
+        "menu:backupnow": "🗄️ Backup ngay",
         "menu:logs": "📝 Log tin nhắn",
         # Color buttons
         "color:#FF66CC": "🌸 Hồng cánh sen",
@@ -815,30 +1845,30 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # Tạo menu nút bấm
     keyboard = []
     
-    # Dòng 1: Xem lịch & Xuất Excel & Gửi Solo
+    # Dòng 1: Lịch dạy lên đầu (3 nút)
     keyboard.append([
-        InlineKeyboardButton("🗓️ Xem lịch", callback_data="menu:schedule"),
-        InlineKeyboardButton("📊 Xuất Excel", callback_data="menu:excel"),
-        InlineKeyboardButton("🌊 Ping", callback_data="menu:ping"),
-        InlineKeyboardButton("🚀 Gửi Solo", callback_data="menu:solo_send")
-    ])
-    
-    # Dòng 2: Trường
-    keyboard.append([
-        InlineKeyboardButton("🏫 Trường", callback_data="menu:schools"),
         InlineKeyboardButton("📚 Lịch dạy", callback_data="menu:classes"),
+        InlineKeyboardButton("🏫 Trường", callback_data="menu:schools"),
         InlineKeyboardButton("⏰ Khung giờ", callback_data="menu:sessions")
     ])
     
-    # Dòng 3: Môn học
+    # Dòng 2: (3 nút)
     keyboard.append([
-        InlineKeyboardButton("📖 Môn học", callback_data="menu:subjects")
+        InlineKeyboardButton("📖 Môn học", callback_data="menu:subjects"),
+        InlineKeyboardButton("📥 Xuất Excel", callback_data="menu:excel"),
+        InlineKeyboardButton("🚀 Gửi Solo", callback_data="menu:solo_send")
     ])
     
-    # Dòng 4: Admin menu
+    # Dòng 3: (2 nút)
+    keyboard.append([
+        InlineKeyboardButton("🌊 Ping", callback_data="menu:ping"),
+        InlineKeyboardButton("👤 Người dùng", callback_data="menu:adduser")
+    ])
+    
+    # Dòng 4: Admin menu (chỉ Log tin nhắn)
     if role == 'a':
         keyboard.append([
-            InlineKeyboardButton("👤 Người dùng", callback_data="menu:adduser"),
+            InlineKeyboardButton("🗄️ Backup ngay", callback_data="menu:backupnow"),
             InlineKeyboardButton("📝 Log tin nhắn", callback_data="menu:logs")
         ])
     
@@ -981,11 +2011,67 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if callback_data.startswith("solo_user:"):
         # Gửi solo đến user đã chọn
         solo_user_id = int(callback_data.replace("solo_user:", ""))
-        url = "http://103.82.25.146:8000/"
-        caption = "solo không bà chủ"
+        url = "https://tvscheng.space/"
+        solo_captions = [
+            # Nhớ nhung ngọt ngào
+            "Tự nhiên nghĩ đến em, nhớ ghê 😢",
+            "Anh đang nghĩ đến em đó, em có biết không? 💭",
+            "Ngồi một mình tự nhiên nhớ em quá 😔 💙",
+            "Không biết lúc này em đang làm gì, nhưng anh đang nghĩ đến em 😊",
+            "Anh nhớ em, nhắn thôi 😔",
+            "Tự nhiên nhớ nụ cười của em ghê 😊",
+            "Anh hay nghĩ đến em lắm, phiền không? 😄",
+            "Cứ ngồi yên một mình là lại nhớ em liền 💙",
+            "Em có đang nghĩ đến anh không? Vì anh đang nghĩ đến em đó 👀",
+            "Không có lý do gì hết, chỉ là nhớ em thôi 🤍",
+
+            # Hạnh phúc, ấm áp
+            "Hôm nay của em thế nào rồi? Kể anh nghe đi 😊",
+            "Anh thấy vui hơn mỗi khi nghĩ đến em 🌸",
+            "Em là lý do hôm nay của anh tốt hơn đó 💛",
+            "Anh muốn thấy mặt em lúc này quá 😔",
+            "Gặp em là anh thấy ngày hôm nay có ý nghĩa hơn rồi ☀️",
+            "Anh thích lúc chỉ có hai đứa mình lắm 🌿",
+            "Mỗi lần nhớ đến em là anh tự nhiên cười, kỳ ghê 😅 😊",
+            "Em đang làm gì vậy? Anh muốn biết lắm 👀",
+            "Anh muốn gặp em, chỉ vậy thôi 😔",
+            "Hôm nay em có vui không? Anh hỏi thật đó nha 💬",
+
+            # Quan tâm ngọt ngào
+            "Nhớ ăn đủ bữa nha em, anh nhắc vì nhớ em đó 🍱",
+            "Em có ngủ đủ giấc không? Anh lo lắm 🌙",
+            "Đừng làm việc quá sức nha, anh muốn em khoẻ 💪",
+            "Nhớ uống nước nha em, anh nhắc hoài vì quan tâm đó 😊",
+            "Hôm nay nhớ nghỉ ngơi nha, em quan trọng với anh lắm 🌸",
+            "Anh mong hôm nay của em nhẹ nhàng và vui vẻ ☀️",
+            "Nếu em mệt thì nghỉ nha, anh ở đây nếu em cần 🤝",
+            "Anh chỉ muốn em biết là có anh luôn ở đây 🤝",
+            "Dù hôm nay thế nào thì anh vẫn nghĩ đến em nha 🤍",
+            "Em ổn chứ? Anh hỏi vì thật sự muốn biết nha 😊",
+
+            # Ngọt nhẹ, dễ thương
+            "Em hay thật đó, anh chịu rồi 😒 ❤️",
+            "Anh thấy may mắn vì có em lắm 🍀",
+            "Em đáng yêu lắm, em có biết không? 😊",
+            "Anh không cần gì nhiều, chỉ cần em ổn là được 🤍",
+            "Nhìn cái này tự nhiên nghĩ đến em liền 😄",
+            "Anh muốn ôm em lúc này ghê 😢",
+            "Em cười đi, anh muốn tưởng tượng ra cái đó 😊",
+            "Anh thích em lắm, nói để em biết thôi ❤️",
+            "Được ở bên em là anh thấy đủ rồi 🌿 🤍",
+            "Em là điều tốt nhất trong ngày của anh đó 💛",
+        ]
+        caption = random.choice(solo_captions)
         try:
-            await context.bot.send_message(chat_id=solo_user_id, text=f"Link: {url}\nCaption: {caption}")
-            await query.message.reply_text(f"✅ Đã gửi solo cho user {solo_user_id}.")
+            await context.bot.send_message(
+                chat_id=solo_user_id,
+                text=f"💌 {caption}\n\n{url}",
+                disable_web_page_preview=False
+            )
+            await query.message.reply_text(
+                f"✅ Đã gửi cho user {solo_user_id}.\n\n"
+                f"📨 Nội dung đã gửi:\n💌 {caption}\n\n{url}"
+            )
         except Exception as e:
             await query.message.reply_text(f"❌ Không gửi được cho user {solo_user_id}: {e}")
         return
@@ -1002,7 +2088,7 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     
     # Admin only commands
-    if action == "adduser" and role != 'a':
+    if action in ("adduser", "backupnow") and role != 'a':
         await raw_query.answer("❌ Chỉ Admin mới có quyền này!", show_alert=True)
         return
 
@@ -1470,6 +2556,8 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 # Xóa khung giờ
                 cur.execute("DELETE FROM school_slots WHERE id = %s;", (slot_id,))
                 conn.commit()
+                invalidate_schedule_cache()
+                await schedule_delayed_backup(context, "Xóa khung giờ")
                 
                 session_icon = "🌅" if session == "Sáng" else "🌤️"
                 await query.message.reply_text(f"✅ Đã xóa {session_icon} {session} - Tiết {slot_num} ({school_name})")
@@ -1508,160 +2596,12 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.message.reply_text("📅 Chọn thứ/ngày dạy (trong tuần hiện tại):", reply_markup=reply_markup)
     
     elif action == "classes":
-        # Hiển thị 2 nút chọn: lịch tuần này hoặc toàn bộ lịch
-        keyboard = [
-            [InlineKeyboardButton("📅 Tuần này", callback_data="classes_filter:current_week"),
-             InlineKeyboardButton("📚 Tất cả", callback_data="classes_filter:all")]
-        ]
-        reply_markup = InlineKeyboardMarkup(keyboard)
-        await query.message.reply_text("Chọn loại lịch dạy:", reply_markup=reply_markup)
-        return
-    
-    elif callback_data.startswith("classes_filter:"):
-        # Hiển thị lịch dạy theo filter (tuần này hoặc toàn bộ)
-        filter_type = callback_data.replace("classes_filter:", "")
-        
-        keyboard = [
-            [InlineKeyboardButton("➕ Thêm", callback_data="menu:addclass"),
-             InlineKeyboardButton("✏️ Sửa", callback_data="menu:editclass")],
-            [InlineKeyboardButton("✂️ Xóa", callback_data="menu:delclass")]
-        ]
-        reply_markup = InlineKeyboardMarkup(keyboard)
-        try:
-            conn = get_db_connection()
-            cur = conn.cursor()
-            ensure_schedule_schema(cur)
-            cur.execute("""
-                SELECT s.school_id, sc.name, s.slot_number, s.class_date, 
-                       COALESCE(cl.name, '') as class_name,
-                       COALESCE(subj.name, '') as subject_name,
-                       CONCAT(COALESCE(cl.name, ''), 
-                              CASE WHEN COALESCE(cl.name, '') != '' AND COALESCE(subj.name, '') != '' THEN ' - ' ELSE '' END,
-                              COALESCE(subj.name, '')) as display_name,
-                       COALESCE(s.session, '') as session
-                FROM schedules s
-                LEFT JOIN schools sc ON s.school_id = sc.id
-                LEFT JOIN classes cl ON s.class_id = cl.id
-                LEFT JOIN subjects subj ON s.subject_id = subj.id
-                WHERE (cl.name IS NOT NULL OR subj.name IS NOT NULL)
-                ORDER BY s.class_date DESC, s.slot_number, sc.name;
-            """)
-            classes_list = cur.fetchall()
-            cur.close()
-            conn.close()
-
-            if not classes_list:
-                await query.message.reply_text("📚 Chưa có lịch dạy nào.", reply_markup=reply_markup)
-                return
-
-            # Tính tuần hiện tại
-            today = datetime.now().date()
-            # Thứ 2 (Monday) của tuần hiện tại
-            current_week_start = today - timedelta(days=today.weekday())
-            current_week_end = current_week_start + timedelta(days=6)
-
-            # Kiểm tra có lịch nào trong tuần hiện tại
-            has_current_week = any(
-                current_week_start <= (c[3] if isinstance(c[3], date) else c[3].date()) <= current_week_end
-                for c in classes_list
-            )
-            
-            # Filter lịch theo loại
-            if filter_type == "current_week":
-                filtered_classes = [
-                    c for c in classes_list
-                    if c[3] and current_week_start <= (c[3] if isinstance(c[3], date) else c[3].date()) <= current_week_end
-                ]
-                if not filtered_classes:
-                    await query.message.reply_text("📚 Chưa có lịch dạy nào trong tuần này.", reply_markup=reply_markup)
-                    return
-            else:
-                filtered_classes = classes_list
-
-            # Build table_rows với week header rows chèn vào
-            table_rows = []
-            week_header_positions = []  # Lưu vị trí (index) của các dòng header tuần trong table_rows
-            prev_monday = None
-            data_stt = 0  # Counter cho STT của data rows (không tính header tuần)
-            
-            for idx, row in enumerate(filtered_classes):
-                school_id, school_name, slot_num, class_date, class_name, subject_name, display_name, session = row
-                if class_date:
-                    cd = class_date if isinstance(class_date, date) else class_date.date()
-                    monday = cd - timedelta(days=cd.weekday())
-                    
-                    # Nếu bắt đầu tuần mới, chèn dòng header cho tuần mới LÊN TRƯỚC các items
-                    if monday != prev_monday:
-                        week_label = f"Tuần {monday.strftime('%d/%m/%Y')}"
-                        week_header_positions.append(len(table_rows))
-                        table_rows.append([week_label, "", "", "", "", ""])
-                        prev_monday = monday
-                
-                # Thêm dòng dữ liệu
-                if class_date:
-                    day_of_week = class_date.weekday() + 2
-                    if day_of_week > 7:
-                        day_of_week = "CN"
-                    date_display = f"Thứ {day_of_week} - {class_date.strftime('%d/%m/%Y')}"
-                else:
-                    date_display = "?"
-                data_stt += 1
-                table_rows.append([data_stt, school_name or "N/A", session or "", slot_num, date_display, display_name or ""])
-
-            df_classes = pd.DataFrame(table_rows, columns=["STT", "Trường", "Buổi", "Tiết", "Ngày", "Lớp - Môn"])
-
-            fig, ax = plt.subplots(figsize=(12, 0.55 * len(df_classes) + 1.4))
-            ax.axis('off')
-            table = ax.table(
-                cellText=df_classes.values,
-                colLabels=df_classes.columns,
-                cellLoc='center',
-                loc='center'
-            )
-            table.auto_set_font_size(False)
-            table.set_fontsize(10)
-            table.scale(1.15, 1.55)
-
-            # Header đậm + dễ nhìn
-            for (r, c), cell in table.get_celld().items():
-                if r == 0:
-                    cell.set_text_props(weight='bold')
-                    cell.set_facecolor('#E8EEF9')
-
-            # Tô màu các dòng header tuần
-            for header_idx in week_header_positions:
-                table_row = header_idx + 1  # +1 vì dòng 0 là header cột
-                for c in range(5):
-                    cell = table[table_row, c]
-                    cell.set_facecolor('#344979')
-                    cell.set_text_props(color='white', weight='bold', ha='center')
-
-            plt.tight_layout()
-            img_path = os.path.join(PNG_DIR, "classes_table.png")
-            plt.savefig(img_path, bbox_inches='tight', dpi=150)
-            plt.close(fig)
-
-            # Xây dựng caption
-            if filter_type == "current_week":
-                caption = "📅 Lịch dạy tuần này"
-                if has_current_week:
-                    week_str = f"{current_week_start.strftime('%d/%m/%Y')} - {current_week_end.strftime('%d/%m/%Y')}"
-                    caption += f"\n{week_str}"
-            else:
-                caption = "📚 Danh sách lịch dạy"
-                if has_current_week:
-                    week_str = f"{current_week_start.strftime('%d/%m/%Y')} - {current_week_end.strftime('%d/%m/%Y')}"
-                    caption += f"\nTuần hiện tại: {week_str}"
-
-            with open(img_path, "rb") as img_file:
-                await query.message.reply_photo(
-                    img_file,
-                    caption=caption,
-                    reply_markup=reply_markup
-                )
-        except Exception as e:
-            await query.message.reply_text(f"❌ Lỗi: {e}", reply_markup=reply_markup)
-        return
+        # Hiển thị lịch dạy + khung giờ (giống schedule)
+        fake_update = type('obj', (object,), {
+            'message': query.message,
+            'effective_user': query.from_user
+        })()
+        await show_full_schedule(fake_update, context)
     
     elif action == "editclass":
         for key in [
@@ -2237,6 +3177,13 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             'effective_user': query.from_user
         })()
         await ping(fake_update, context)
+
+    elif action == "backupnow":
+        fake_update = type('obj', (object,), {
+            'message': query.message,
+            'effective_user': query.from_user
+        })()
+        await backup_now(fake_update, context)
     
     elif action == "exportschedule":
         fake_update = type('obj', (object,), {
@@ -2639,6 +3586,8 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 conn.commit()
                 cur.close()
                 conn.close()
+                invalidate_schedule_cache()
+                await schedule_delayed_backup(context, "Xóa trường")
                 
                 await query.message.reply_text(f"✅ Đã xóa trường ID {school_id}")
             except Exception as e:
@@ -2829,6 +3778,8 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 conn.commit()
                 cur.close()
                 conn.close()
+                invalidate_schedule_cache()
+                await schedule_delayed_backup(context, "Xóa khung giờ")
                 
                 context.user_data.pop('slot_delete_id', None)
                 await query.message.reply_text(f"✅ Đã xóa khung giờ")
@@ -3018,20 +3969,43 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     elif query.data.startswith("session_select_period:"):
         period = query.data.replace("session_select_period:", "")
-        selected_periods = context.user_data.get('session_periods_selected', [])
-        
-        if period in selected_periods:
-            selected_periods.remove(period)
-            await query.answer(f"❌ Bỏ chọn tiết {period}", show_alert=False)
-        else:
-            selected_periods.append(period)
-            await query.answer(f"✅ Chọn tiết {period}", show_alert=False)
-        
-        context.user_data['session_periods_selected'] = selected_periods
-        # Cập nhật keyboard để hiển thị tiết được chọn
+        # Chỉ cho phép chọn 1 tiết
+        context.user_data['session_periods_selected'] = [period]
+        await query.answer(f"✅ Đã chọn tiết {period}", show_alert=False)
+
+        # Hiển thị lại để người dùng thấy tiết đã chọn
         await _update_period_selection_keyboard(query, context)
+
+        # Tự động đi tiếp ngay sau khi chọn 1 tiết
+        school_id = context.user_data.get('session_school_id')
+        if school_id:
+            await query.message.reply_text("⏰ Nhập giờ theo format:\nGiờ bắt đầu - Giờ kết thúc\n\nVí dụ: 07:00 - 07:50")
+            context.user_data['waiting_for_session_time'] = True
+            return
+
+        try:
+            conn = get_db_connection()
+            cur = conn.cursor()
+            cur.execute("SELECT id, name FROM schools ORDER BY id;")
+            schools_list = cur.fetchall()
+            cur.close()
+            conn.close()
+            
+            if not schools_list:
+                await query.message.reply_text("❌ Chưa có trường nào trong hệ thống")
+                return
+            
+            keyboard = []
+            for school_id, school_name in schools_list:
+                keyboard.append([InlineKeyboardButton(f"{school_id}. {school_name}", callback_data=f"session_select_school:{school_id}")])
+            
+            reply_markup = InlineKeyboardMarkup(keyboard)
+            await query.message.reply_text(f"🏫 Đã chọn: Tiết {period}\n\n📍 Chọn trường để áp dụng khung giờ:", reply_markup=reply_markup)
+        except Exception as e:
+            await query.message.reply_text(f"❌ Lỗi: {e}")
     
     elif query.data == "session_period_done":
+        # Giữ để tương thích callback cũ
         periods = context.user_data.get('session_periods_selected', [])
         if not periods:
             await query.answer("❌ Phải chọn ít nhất 1 tiết!", show_alert=True)
@@ -3325,6 +4299,8 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 conn.commit()
                 cur.close()
                 conn.close()
+                invalidate_schedule_cache()
+                await schedule_delayed_backup(context, "Xóa lịch dạy")
                 await query.message.reply_text("✅ Đã xóa lịch dạy")
             except Exception as e:
                 await query.message.reply_text(f"❌ Lỗi: {e}")
@@ -3391,11 +4367,33 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 conn.commit()
                 cur.close()
                 conn.close()
+                invalidate_schedule_cache()
+                await schedule_delayed_backup(context, "Xóa môn học")
                 await query.message.reply_text("✅ Đã xóa môn học")
             except Exception as e:
                 await query.message.reply_text(f"❌ Lỗi: {e}")
         
         context.user_data.pop('subject_delete_id', None)
+
+    # ===== ADDSESSION CONTINUE/DONE HANDLERS =====
+    elif query.data == "session_continue":
+        period_type = context.user_data.get('session_period_type')
+        school_id = context.user_data.get('session_school_id')
+
+        if not period_type or not school_id:
+            await query.message.reply_text("❌ Không tìm thấy phiên thêm giờ đang mở. Vui lòng thêm lại từ đầu.")
+            return
+
+        context.user_data['session_periods_selected'] = []
+        await _show_period_selection_keyboard(query, context)
+
+    elif query.data == "session_done":
+        for key in [
+            'session_period_type', 'session_periods_selected', 'session_school_id',
+            'waiting_for_session_time', 'adding_session'
+        ]:
+            context.user_data.pop(key, None)
+        await query.message.reply_text("✅ Đã hoàn tất thêm khung giờ.")
 
     # ===== ADDCLASS CONTINUE/DONE HANDLERS =====
     elif query.data == "addclass_continue":
@@ -3452,6 +4450,7 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.message.reply_text("✅ Đã hoàn tất thêm lịch dạy!")
 
 # --- HANDLER CHO TẤT CẢ TIN NHẮN (BẤT KỲ LOẠI GÌ) ---
+@with_user_lock
 async def message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     
@@ -3757,6 +4756,8 @@ async def message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             conn.commit()
             cur.close()
             conn.close()
+            invalidate_schedule_cache()
+            await schedule_delayed_backup(context, "Sửa môn học")
             await update.message.reply_text(f"✅ Đã cập nhật môn thành: {subject_name}")
         except Exception as e:
             await update.message.reply_text(f"❌ Lỗi: {e}")
@@ -3776,6 +4777,8 @@ async def message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             conn.commit()
             cur.close()
             conn.close()
+            invalidate_schedule_cache()
+            await schedule_delayed_backup(context, "Thêm môn học")
             await update.message.reply_text(f"✅ Đã thêm môn: {subject_name}")
         except Exception as e:
             await update.message.reply_text(f"❌ Lỗi: {e}")
@@ -3787,6 +4790,10 @@ async def message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # --- QUẢN LÝ TRƯỜNG (COMMANDS) ---
 async def schools(update: Update, context: ContextTypes.DEFAULT_TYPE, reply_markup=None):
     user_id = update.effective_user.id
+    
+    # Permission check
+    if not await check_read_permission(update, "schools"):
+        return
     
     # Gửi typing action
     await update.message.chat.send_action(action="typing")
@@ -3857,6 +4864,7 @@ async def schools(update: Update, context: ContextTypes.DEFAULT_TYPE, reply_mark
         if fig is not None:
             plt.close(fig)
 
+@with_user_lock
 async def addschool(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     
@@ -3895,8 +4903,25 @@ async def _process_addschool(update: Update, context: ContextTypes.DEFAULT_TYPE,
     school_names = [name.strip() for name in schools_part.split(',')]
     school_names = [name for name in school_names if name]  # Bỏ qua tên rỗng
     
-    if not school_names or not province:
-        await update.message.reply_text("❌ Cách dùng: <tên trường1, tên trường2, ...>; <tỉnh>\nVD: Kim Đồng, Long Hưng, Lê Lợi; Hà Nội", reply_markup=ReplyKeyboardRemove())
+    # VALIDATION: Check school names and province
+    try:
+        if not school_names:
+            raise ValidationError("Phải nhập ít nhất 1 tên trường")
+        if len(school_names) > 20:
+            raise ValidationError("Không được thêm quá 20 trường cùng lúc")
+        
+        validate_province(province)
+        
+        # Validate each school name
+        for school_name in school_names:
+            validate_school_name(school_name)
+        
+        # CHECK: Duplicate names in database
+        for school_name in school_names:
+            if check_school_name_exists(school_name):
+                raise ValidationError(f"Trường '{school_name}' đã tồn tại")
+    except ValidationError as e:
+        await update.message.reply_text(f"❌ {str(e)}", reply_markup=ReplyKeyboardRemove())
         if 'waiting_for_addschool' in context.user_data:
             del context.user_data['waiting_for_addschool']
         return
@@ -3928,17 +4953,20 @@ async def _process_addschool_new(update: Update, context: ContextTypes.DEFAULT_T
     name = parts[0].strip()
     province = parts[1].strip()
     
-    if not name or not province:
-        await update.message.reply_text("❌ Sai format! Nhập theo: Tên trường - Tỉnh/TP\nVí dụ: Trường THPT ABC - Hà Nội")
+    # VALIDATION: Check school name and province
+    try:
+        validate_school_name(name)
+        validate_province(province)
+    except ValidationError as e:
+        await update.message.reply_text(f"❌ {str(e)}")
         return
     
     try:
         conn = get_db_connection()
         cur = conn.cursor()
         
-        # Check if school already exists
-        cur.execute("SELECT id FROM schools WHERE name = %s;", (name,))
-        if cur.fetchone():
+        # CHECK: School already exists (with validation)
+        if check_school_name_exists(name, cur=cur):
             await update.message.reply_text(f"❌ Trường '{name}' đã tồn tại!")
             cur.close()
             conn.close()
@@ -3960,6 +4988,7 @@ async def _process_addschool_new(update: Update, context: ContextTypes.DEFAULT_T
         await update.message.reply_text(msg, reply_markup=get_color_keyboard())
     except Exception as e:
         await update.message.reply_text(f"❌ Lỗi: {e}")
+
 
 async def color_button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Xử lý khi người dùng chọn màu"""
@@ -3986,6 +5015,8 @@ async def color_button_callback(update: Update, context: ContextTypes.DEFAULT_TY
             conn.commit()
             cur.close()
             conn.close()
+            invalidate_schedule_cache()
+            await schedule_delayed_backup(context, "Sửa màu trường")
             emoji = next((e for e, c in COLOR_PALETTE.items() if c == color_hex), '⬛')
             await query.edit_message_text(f"✅ Đã cập nhật màu trường ID {school_id}: {emoji} {color_hex}")
             context.user_data.pop('school_edit_field', None)
@@ -4011,6 +5042,8 @@ async def color_button_callback(update: Update, context: ContextTypes.DEFAULT_TY
             conn.commit()
             cur.close()
             conn.close()
+            invalidate_schedule_cache()
+            await schedule_delayed_backup(context, "Thêm trường")
             
             emoji = next((e for e, c in COLOR_PALETTE.items() if c == color_hex), '⬛')
             await query.edit_message_text(f"✅ Đã thêm trường:\n{emoji} {color_hex} - {school_name} ({province})")
@@ -4092,6 +5125,8 @@ async def color_button_callback(update: Update, context: ContextTypes.DEFAULT_TY
             conn.commit()
             cur.close()
             conn.close()
+            invalidate_schedule_cache()
+            await schedule_delayed_backup(context, "Thêm trường hàng loạt")
             
             if added_schools:
                 msg = f"✅ Đã thêm {len(added_schools)} trường tại {province}:\n\n"
@@ -4169,6 +5204,8 @@ async def _process_delschool(update: Update, context: ContextTypes.DEFAULT_TYPE,
         conn.commit()
         cur.close()
         conn.close()
+        invalidate_schedule_cache()
+        await schedule_delayed_backup(context, "Xóa trường")
         
         if deleted:
             msg = f"✅ Đã xóa {len(deleted)} trường:\n" + "\n".join(deleted)
@@ -4185,23 +5222,17 @@ async def _process_delschool(update: Update, context: ContextTypes.DEFAULT_TYPE,
 
 async def _process_editschool(update: Update, context: ContextTypes.DEFAULT_TYPE, input_str: str):
     """Xử lý sửa thông tin trường"""
-    school_id = context.user_data.get('school_edit_id')
-    if not school_id:
-        await update.message.reply_text("❌ Lỗi: Không tìm thấy ID trường cần sửa")
+    # Validate using enhanced validation
+    if not await validate_school_edit_input(update, context, input_str):
         return
+    
+    school_id = context.user_data.get('school_edit_id')
+    user_id = update.effective_user.id
     
     # Parse input: Tên trường - Tỉnh/TP
-    if '-' not in input_str:
-        await update.message.reply_text("❌ Sai format! Nhập theo: Tên Trường - Tỉnh/TP\nVí dụ: TH ABC - Hà Nội")
-        return
-    
     parts = input_str.split('-', 1)
     name = parts[0].strip()
     province = parts[1].strip()
-    
-    if not name or not province:
-        await update.message.reply_text("❌ Sai format! Nhập theo: Tên Trường - Tỉnh/TP\nVí dụ: TH ABC - Hà Nội")
-        return
     
     # Xóa flag chờ input
     if 'waiting_for_editschool' in context.user_data:
@@ -4218,6 +5249,10 @@ async def _process_editschool(update: Update, context: ContextTypes.DEFAULT_TYPE
 # --- QUẢN LÝ Tiết (COMMANDS) ---
 async def sessions(update: Update, context: ContextTypes.DEFAULT_TYPE, reply_markup=None):
     user_id = update.effective_user.id
+    
+    # Permission check
+    if not await check_read_permission(update, "sessions"):
+        return
     
     # Gửi typing action
     await update.message.chat.send_action(action="typing")
@@ -4310,6 +5345,7 @@ async def sessions(update: Update, context: ContextTypes.DEFAULT_TYPE, reply_mar
         if fig is not None:
             plt.close(fig)
 
+@with_user_lock
 async def addsession(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     
@@ -4358,15 +5394,26 @@ async def _process_addsession(update: Update, context: ContextTypes.DEFAULT_TYPE
         slots = [int(parts[2])]
         time_range = parts[3]
     
-    # Validate session
-    if session not in ['Sáng', 'Chiều']:
-        await update.message.reply_text("❌ Buổi phải là 'Sáng' hoặc 'Chiều'", reply_markup=ReplyKeyboardRemove())
+    # VALIDATION: Check session type, slots, and time format
+    try:
+        validate_period_type(session)
+        
+        # Validate slots
+        if not slots:
+            raise ValidationError("Phải chọn ít nhất 1 tiết")
+        for slot in slots:
+            validate_slot_number(slot)
+        
+        # Validate time format
+        start_time, end_time = validate_time_format(time_range)
+        time_range = f"{start_time}-{end_time}"
+    except ValidationError as e:
+        await update.message.reply_text(f"❌ {str(e)}", reply_markup=ReplyKeyboardRemove())
         if 'waiting_for_addsession' in context.user_data:
             del context.user_data['waiting_for_addsession']
         return
     
     try:
-        
         conn = get_db_connection()
         cur = conn.cursor()
         
@@ -4374,14 +5421,29 @@ async def _process_addsession(update: Update, context: ContextTypes.DEFAULT_TYPE
         cur.execute("SELECT id FROM schools ORDER BY id;")
         schools_list = [s[0] for s in cur.fetchall()]
         
-        added = 0
+        # VALIDATION: Check if schools exist
+        valid_stt_schools = []
         for stt_school in stt_schools:
             if stt_school < 1 or stt_school > len(schools_list):
-                continue
+                await update.message.reply_text(f"❌ STT trường '{stt_school}' không hợp lệ (chỉ có {len(schools_list)} trường)", reply_markup=ReplyKeyboardRemove())
+                cur.close()
+                conn.close()
+                if 'waiting_for_addsession' in context.user_data:
+                    del context.user_data['waiting_for_addsession']
+                return
+            valid_stt_schools.append(stt_school)
+        
+        added = 0
+        for stt_school in valid_stt_schools:
             school_id = schools_list[stt_school - 1]
+            
+            # Verify school exists
+            if not check_school_exists(school_id, cur=cur):
+                continue
+            
             for slot in slots:
-                # Validate slot 1-5
-                if not (1 <= slot <= 5):
+                # Check if slot already exists
+                if check_school_slot_exists(school_id, session, slot, cur=cur):
                     continue
                 
                 cur.execute("""
@@ -4390,14 +5452,18 @@ async def _process_addsession(update: Update, context: ContextTypes.DEFAULT_TYPE
                     ON CONFLICT DO NOTHING
                 """, (school_id, session, slot, time_range))
                 added += 1
+        
         resequence_table_ids(cur, "school_slots", "school_slots_id_seq")
         conn.commit()
         cur.close()
         conn.close()
+        invalidate_schedule_cache()
+        await schedule_delayed_backup(context, "Thêm khung giờ")
+        
         if added > 0:
             await update.message.reply_text(f"✅ Đã thêm {added} khung giờ: {format_time_range_for_display(time_range)}", reply_markup=ReplyKeyboardRemove())
         else:
-            await update.message.reply_text("❌ Không có khung giờ nào được thêm.", reply_markup=ReplyKeyboardRemove())
+            await update.message.reply_text("❌ Không có khung giờ nào được thêm (có thể đã tồn tại).", reply_markup=ReplyKeyboardRemove())
         
         if 'waiting_for_addsession' in context.user_data:
             del context.user_data['waiting_for_addsession']
@@ -4419,6 +5485,7 @@ async def _process_session_time(update: Update, context: ContextTypes.DEFAULT_TY
         await update.message.reply_text("❌ Lỗi: Không tìm thấy trường. Vui lòng thử lại từ đầu.")
         context.user_data.pop('waiting_for_session_time', None)
         return
+
     
     # Kiểm tra periods
     if not periods:
@@ -4510,6 +5577,8 @@ async def _process_session_time(update: Update, context: ContextTypes.DEFAULT_TY
         conn.commit()
         cur.close()
         conn.close()
+        invalidate_schedule_cache()
+        await schedule_delayed_backup(context, "Thêm khung giờ")
         
         # Lấy tên trường
         school_name = ""
@@ -4525,14 +5594,19 @@ async def _process_session_time(update: Update, context: ContextTypes.DEFAULT_TY
         except:
             pass
         
-        # Clear session data
-        context.user_data.pop('session_period_type', None)
+        # Giữ lại session_period_type + session_school_id để thêm tiếp cùng buổi
         context.user_data.pop('session_periods_selected', None)
-        context.user_data.pop('session_school_id', None)
         context.user_data.pop('waiting_for_session_time', None)
-        context.user_data.pop('adding_session', None)
-        
-        await update.message.reply_text(f"✅ Đã thêm {added} khung giờ:\n🏫 {school_name}\n📚 Tiết {', '.join(sorted(periods))} - {session_display}\n⏰ {format_time_range_for_display(time_range)}")
+
+        msg = f"✅ Đã thêm {added} khung giờ:\n🏫 {school_name}\n📚 Tiết {', '.join(sorted(periods))} - {session_display}\n⏰ {format_time_range_for_display(time_range)}\n\n"
+        msg += "Bạn muốn thêm tiếp cùng buổi này hay hoàn tất?"
+
+        keyboard = [
+            [InlineKeyboardButton("➕ Thêm tiếp", callback_data="session_continue")],
+            [InlineKeyboardButton("✅ Hoàn tất", callback_data="session_done")]
+        ]
+        reply_markup = InlineKeyboardMarkup(keyboard)
+        await update.message.reply_text(msg, reply_markup=reply_markup)
     except Exception as e:
         await update.message.reply_text(f"❌ Lỗi: {e}")
         context.user_data.pop('waiting_for_session_time', None)
@@ -4717,66 +5791,42 @@ async def _old_process_delsession(update: Update, context: ContextTypes.DEFAULT_
 
 async def _process_editsession(update: Update, context: ContextTypes.DEFAULT_TYPE, input_str: str):
     """Xử lý sửa thông tin khung giờ"""
-    session_id = context.user_data.get('session_edit_id')
-    if not session_id:
-        await update.message.reply_text("❌ Lỗi: Không tìm thấy ID khung giờ cần sửa")
+    # Validate using enhanced validation
+    if not await validate_session_edit_input(update, context, input_str):
         return
+    
+    session_id = context.user_data.get('session_edit_id')
+    user_id = update.effective_user.id
     
     # Parse input: Tên khung giờ | Thời gian bắt đầu | Thời gian kết thúc
     parts = [p.strip() for p in input_str.split('|')]
-    if len(parts) != 3:
-        await update.message.reply_text("❌ Sai format! Nhập theo: Tên khung giờ | Thời gian bắt đầu | Thời gian kết thúc\nVí dụ: Tiết 1 | 07:00 | 07:50")
-        return
-    
     name, start_input, end_input = parts
     
-    # Função para converter qualquer formato para HH:MM
+    # Use existing time parsing from validation
     import re
     def parse_time_format(time_str: str) -> str:
         time_str = time_str.strip().lower()
-        
-        # Formato: HH:MM
         if re.match(r'^\d{2}:\d{2}$', time_str):
             return time_str
-        
-        # Formato: H:MM ou H:M
         match = re.match(r'^(\d{1,2}):(\d{2})$', time_str)
         if match:
             hour, minute = int(match.group(1)), int(match.group(2))
             return f"{hour:02d}:{minute:02d}"
-        
-        # Formato: Nh, NhM, ou NhMM (número + h + minutos opcionais 1-2 dígitos)
-        # Ex: 8h → 08:00, 8h1 → 08:01, 8h10 → 08:10, 8h50 → 08:50, 9h30 → 09:30
         match = re.match(r'^(\d{1,2})h(\d{1,2})?$', time_str)
         if match:
             hour = int(match.group(1))
             minute = int(match.group(2)) if match.group(2) else 0
             return f"{hour:02d}:{minute:02d}"
-        
-        # Formato: N (número puro) - assume minutos 00
         match = re.match(r'^(\d{1,2})$', time_str)
         if match:
             hour = int(match.group(1))
             return f"{hour:02d}:00"
-        
-        # Se nada combinar, lançar exceção
         raise ValueError(f"Formato de hora inválido: {time_str}")
     
     try:
         start_time = parse_time_format(start_input)
         end_time = parse_time_format(end_input)
-    except ValueError as ve:
-        await update.message.reply_text(f"❌ {ve}\n\nAceita: 7, 7h, 7:00, 07:00, 8h1, 8h10, 8h50, etc")
-        return
-    
-    # Validar hora (0-23)
-    start_hour = int(start_time.split(':')[0])
-    end_hour = int(end_time.split(':')[0])
-    if start_hour > 23 or end_hour > 23:
-        await update.message.reply_text("❌ Giờ phải nằm trong khoảng 0-23")
-        return
-    
-    try:
+        
         conn = get_db_connection()
         cur = conn.cursor()
         cur.execute("UPDATE sessions SET session_name=%s, start_time=%s, end_time=%s WHERE id=%s;",
@@ -4784,12 +5834,16 @@ async def _process_editsession(update: Update, context: ContextTypes.DEFAULT_TYP
         conn.commit()
         cur.close()
         conn.close()
+        invalidate_schedule_cache()
+        await schedule_delayed_backup(context, "Sửa khung giờ")
         
         context.user_data['waiting_for_editsession'] = False
         context.user_data.pop('session_edit_id', None)
         
+        await audit_log(user_id, "EDIT_SESSION", f"Session {session_id}: {name} ({start_time}-{end_time})", "SUCCESS")
         await update.message.reply_text(f"✅ Đã cập nhật khung giờ ID {session_id}:\n{name} | {start_time} - {end_time}")
     except Exception as e:
+        await audit_log(user_id, "EDIT_SESSION", str(e), "FAILED")
         await update.message.reply_text(f"❌ Lỗi: {e}")
 
 async def _process_slot_time_edit(update: Update, context: ContextTypes.DEFAULT_TYPE, input_str: str):
@@ -4874,6 +5928,8 @@ async def _process_slot_time_edit(update: Update, context: ContextTypes.DEFAULT_
         conn.commit()
         cur.close()
         conn.close()
+        invalidate_schedule_cache()
+        await schedule_delayed_backup(context, "Sửa khung giờ")
         
         context.user_data['waiting_for_slot_time_edit'] = False
         context.user_data.pop('slot_edit_id', None)
@@ -4955,6 +6011,8 @@ async def addsubject(update: Update, context: ContextTypes.DEFAULT_TYPE):
         conn.commit()
         cur.close()
         conn.close()
+        invalidate_schedule_cache()
+        await schedule_delayed_backup(context, "Thêm môn học")
         await update.message.reply_text(f"✅ Đã thêm môn: {subject_name}", reply_markup=ReplyKeyboardRemove())
     except Exception as e:
         await update.message.reply_text(f"❌ Lỗi: {e}", reply_markup=ReplyKeyboardRemove())
@@ -5004,6 +6062,8 @@ async def delsubject(update: Update, context: ContextTypes.DEFAULT_TYPE):
         conn.commit()
         cur.close()
         conn.close()
+        invalidate_schedule_cache()
+        await schedule_delayed_backup(context, "Xóa môn học")
         await update.message.reply_text(f"✅ Đã xóa môn STT {stt_subject}", reply_markup=ReplyKeyboardRemove())
     except Exception as e:
         await update.message.reply_text(f"❌ Lỗi: {e}", reply_markup=ReplyKeyboardRemove())
@@ -5017,6 +6077,7 @@ def parse_range(value_str, min_val, max_val):
     else:
         return [int(value_str)]
 
+@with_user_lock
 async def addclass(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     
@@ -5064,12 +6125,27 @@ async def _process_addclass_subject(update: Update, context: ContextTypes.DEFAUL
     subject_id = context.user_data.get('addclass_subject_id')
     class_name = (class_name_input or "").strip()
 
-    if not class_name:
-        await update.message.reply_text("❌ Tên lớp không được để trống. Vui lòng nhập lại:")
-        return
-
-    if not all([class_date, school_id, slot_number, subject_id]):
-        await update.message.reply_text("❌ Lỗi: Dữ liệu không hợp lệ")
+    # VALIDATION: Check all required data
+    try:
+        validate_class_name(class_name)
+        
+        if not all([class_date, school_id, slot_number, subject_id]):
+            raise ValidationError("Dữ liệu không hợp lệ. Vui lòng thử lại từ đầu")
+        
+        # Validate dates and IDs
+        if not isinstance(class_date, date):
+            raise ValidationError("Ngày không hợp lệ")
+        
+        if not check_school_exists(school_id):
+            raise ValidationError("Trường không tồn tại")
+        
+        validate_slot_number(slot_number)
+        
+        if not check_subject_exists(subject_id):
+            raise ValidationError("Môn học không tồn tại")
+        
+    except ValidationError as e:
+        await update.message.reply_text(f"❌ {str(e)}")
         return
     
     try:
@@ -5112,6 +6188,11 @@ async def _process_addclass_subject(update: Update, context: ContextTypes.DEFAUL
         period_type = context.user_data.get('addclass_period_type', '')
         session_label = "Sáng" if period_type == 'sang' else "Chiều" if period_type == 'chieu' else ""
         
+        # CHECK: Verify schedule slot doesn't already have a conflicting entry
+        if check_schedule_slot_exists(school_id, slot_number, class_date, session_label, cur=cur):
+            # Allowed to overwrite (ON CONFLICT clause handles this)
+            pass
+        
         # Thêm/cập nhật lịch dạy theo class_id + subject_id
         cur.execute(
             """
@@ -5123,6 +6204,8 @@ async def _process_addclass_subject(update: Update, context: ContextTypes.DEFAUL
             (school_id, slot_number, class_date, class_id, subject_id, session_label)
         )
         conn.commit()
+        invalidate_schedule_cache()
+        await schedule_delayed_backup(context, "Thêm/Sửa lịch dạy")
         
         # Lấy thông tin để hiển thị
         cur.execute("SELECT name FROM schools WHERE id = %s;", (school_id,))
@@ -5267,6 +6350,8 @@ async def _process_editclass_subject(update: Update, context: ContextTypes.DEFAU
             (school_id, slot_number, class_date, class_id, subject_id, session_label)
         )
         conn.commit()
+        invalidate_schedule_cache()
+        await schedule_delayed_backup(context, "Sửa lịch dạy")
         
         # Lấy thông tin để hiển thị
         cur.execute("SELECT name FROM schools WHERE id = %s;", (school_id,))
@@ -5366,6 +6451,8 @@ async def _process_editclass_change_class(update: Update, context: ContextTypes.
             WHERE school_id = %s AND slot_number = %s AND class_date = %s AND session = %s
         """, (class_id, current['school_id'], current['slot_number'], current['class_date'], current['session']))
         conn.commit()
+        invalidate_schedule_cache()
+        await schedule_delayed_backup(context, "Sửa lớp")
         
         await update.message.reply_text(f"✅ Đã cập nhật lớp thành: {class_name}")
         
@@ -5381,6 +6468,7 @@ async def _process_editclass_change_class(update: Update, context: ContextTypes.
         cursor.close()
         conn.close()
 
+@with_user_lock
 async def editclass(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     
@@ -5435,11 +6523,17 @@ async def editclass(update: Update, context: ContextTypes.DEFAULT_TYPE):
         conn.commit()
         cur.close()
         conn.close()
+        
+        # Invalidate cache ảnh khi dữ liệu thay đổi
+        invalidate_schedule_cache()
+        await schedule_delayed_backup(context, "Sửa lớp")
+        
         day_display = class_date.strftime("%d/%m/%Y")
         await update.message.reply_text(f"✅ Đã sửa lịch: Tiết {slot} ngày {day_display}\nTừ: {result[0]}\nThành: {new_class_name}", reply_markup=ReplyKeyboardRemove())
     except Exception as e:
         await update.message.reply_text(f"❌ Lỗi: {e}", reply_markup=ReplyKeyboardRemove())
 
+@with_user_lock
 async def delclass(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     
@@ -5537,6 +6631,10 @@ async def _process_delclass(update: Update, context: ContextTypes.DEFAULT_TYPE, 
         cur.close()
         conn.close()
         
+        # Invalidate cache ảnh khi dữ liệu thay đổi
+        invalidate_schedule_cache()
+        await schedule_delayed_backup(context, "Xóa lịch dạy")
+        
         if count > 0:
             msg = f"✅ Đã xóa {count} lịch:\n" + "\n".join(deleted_items[:10])
             if len(deleted_items) > 10:
@@ -5614,6 +6712,8 @@ async def _process_editclass(update: Update, context: ContextTypes.DEFAULT_TYPE,
             WHERE school_id=%s AND slot_number=%s AND class_date=%s;
         """, (school_id, slot_number, class_date, class_name, original_school_id, original_slot, original_date))
         conn.commit()
+        invalidate_schedule_cache()
+        await schedule_delayed_backup(context, "Sửa lịch dạy")
         cur.close()
         conn.close()
         
@@ -6159,6 +7259,8 @@ async def _process_school_edit_field(update: Update, context: ContextTypes.DEFAU
         conn.commit()
         cur.close()
         conn.close()
+        invalidate_schedule_cache()
+        await schedule_delayed_backup(context, "Sửa trường")
 
         await update.message.reply_text(f"✅ Đã cập nhật {label} thành: {input_str.strip()}")
         context.user_data.pop('waiting_for_school_edit_field', None)
@@ -6171,9 +7273,25 @@ if __name__ == "__main__":
     token = os.getenv("TELEGRAM_TOKEN")
     app = ApplicationBuilder().token(token).build()
 
+    # === HÀM TẠO CACHE ẢNH KHI BOT KHỞI ĐỘNG ===
+    async def startup_create_cache(app):
+        ensure_media_cache_table()
+
+        # nếu file local còn tồn tại thì nạp lại vào RAM cho fallback nhanh
+        row = get_media_cache("schedule_current_week")
+        if row:
+            file_id, file_unique_id, local_path, content_hash, updated_at = row
+            if local_path and os.path.exists(local_path):
+                image_cache.set_schedule_image(local_path)
+                print("✅ Đã nạp cache ảnh lịch từ DB/local_path khi khởi động")
+    
+    # Đặt post_init callback để chạy startup
+    app.post_init = startup_create_cache
+
     # Command handlers
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("ping", ping))
+    app.add_handler(CommandHandler("backupnow", backup_now))
     app.add_handler(CommandHandler("schedule", show_full_schedule))
     app.add_handler(CommandHandler("exportschedule", export_schedule_excel))
     app.add_handler(CommandHandler("excel", export_all_excel))

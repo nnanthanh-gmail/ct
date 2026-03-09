@@ -1,0 +1,1619 @@
+--
+-- PostgreSQL database dump
+--
+
+\restrict rDubtQAU3z5AMqyq6fCuiFzozj02DI7La03WivsZynoytIykuwETVGNyG960YSP
+
+-- Dumped from database version 15.16 (Debian 15.16-1.pgdg13+1)
+-- Dumped by pg_dump version 17.8 (Debian 17.8-0+deb13u1)
+
+SET statement_timeout = 0;
+SET lock_timeout = 0;
+SET idle_in_transaction_session_timeout = 0;
+SET transaction_timeout = 0;
+SET client_encoding = 'UTF8';
+SET standard_conforming_strings = on;
+SELECT pg_catalog.set_config('search_path', '', false);
+SET check_function_bodies = false;
+SET xmloption = content;
+SET client_min_messages = warning;
+SET row_security = off;
+
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- Name: audit_logs; Type: TABLE; Schema: public; Owner: ct
+--
+
+CREATE TABLE public.audit_logs (
+    id integer NOT NULL,
+    user_id bigint NOT NULL,
+    action character varying(100) NOT NULL,
+    details text,
+    status character varying(20),
+    "timestamp" timestamp without time zone DEFAULT CURRENT_TIMESTAMP
+);
+
+
+ALTER TABLE public.audit_logs OWNER TO ct;
+
+--
+-- Name: audit_logs_id_seq; Type: SEQUENCE; Schema: public; Owner: ct
+--
+
+CREATE SEQUENCE public.audit_logs_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.audit_logs_id_seq OWNER TO ct;
+
+--
+-- Name: audit_logs_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: ct
+--
+
+ALTER SEQUENCE public.audit_logs_id_seq OWNED BY public.audit_logs.id;
+
+
+--
+-- Name: classes; Type: TABLE; Schema: public; Owner: ct
+--
+
+CREATE TABLE public.classes (
+    id integer NOT NULL,
+    school_id integer NOT NULL,
+    name character varying(100) NOT NULL,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP
+);
+
+
+ALTER TABLE public.classes OWNER TO ct;
+
+--
+-- Name: classes_id_seq; Type: SEQUENCE; Schema: public; Owner: ct
+--
+
+CREATE SEQUENCE public.classes_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.classes_id_seq OWNER TO ct;
+
+--
+-- Name: classes_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: ct
+--
+
+ALTER SEQUENCE public.classes_id_seq OWNED BY public.classes.id;
+
+
+--
+-- Name: media_cache; Type: TABLE; Schema: public; Owner: ct
+--
+
+CREATE TABLE public.media_cache (
+    cache_key character varying(100) NOT NULL,
+    file_id text,
+    file_unique_id text,
+    local_path text,
+    content_hash text,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP
+);
+
+
+ALTER TABLE public.media_cache OWNER TO ct;
+
+--
+-- Name: messages; Type: TABLE; Schema: public; Owner: ct
+--
+
+CREATE TABLE public.messages (
+    id integer NOT NULL,
+    user_id bigint,
+    content text,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP
+);
+
+
+ALTER TABLE public.messages OWNER TO ct;
+
+--
+-- Name: messages_id_seq; Type: SEQUENCE; Schema: public; Owner: ct
+--
+
+CREATE SEQUENCE public.messages_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.messages_id_seq OWNER TO ct;
+
+--
+-- Name: messages_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: ct
+--
+
+ALTER SEQUENCE public.messages_id_seq OWNED BY public.messages.id;
+
+
+--
+-- Name: schedules; Type: TABLE; Schema: public; Owner: ct
+--
+
+CREATE TABLE public.schedules (
+    id integer NOT NULL,
+    school_id integer NOT NULL,
+    slot_number integer NOT NULL,
+    class_date date NOT NULL,
+    class_id integer NOT NULL,
+    subject_id integer,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    session character varying(10)
+);
+
+
+ALTER TABLE public.schedules OWNER TO ct;
+
+--
+-- Name: schedules_id_seq; Type: SEQUENCE; Schema: public; Owner: ct
+--
+
+CREATE SEQUENCE public.schedules_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.schedules_id_seq OWNER TO ct;
+
+--
+-- Name: schedules_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: ct
+--
+
+ALTER SEQUENCE public.schedules_id_seq OWNED BY public.schedules.id;
+
+
+--
+-- Name: school_slots; Type: TABLE; Schema: public; Owner: ct
+--
+
+CREATE TABLE public.school_slots (
+    id integer NOT NULL,
+    school_id integer NOT NULL,
+    session character varying(10) NOT NULL,
+    slot_number integer NOT NULL,
+    time_range character varying(50) NOT NULL,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP
+);
+
+
+ALTER TABLE public.school_slots OWNER TO ct;
+
+--
+-- Name: school_slots_id_seq; Type: SEQUENCE; Schema: public; Owner: ct
+--
+
+CREATE SEQUENCE public.school_slots_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.school_slots_id_seq OWNER TO ct;
+
+--
+-- Name: school_slots_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: ct
+--
+
+ALTER SEQUENCE public.school_slots_id_seq OWNED BY public.school_slots.id;
+
+
+--
+-- Name: schools; Type: TABLE; Schema: public; Owner: ct
+--
+
+CREATE TABLE public.schools (
+    id integer NOT NULL,
+    name character varying(255) NOT NULL,
+    province character varying(100),
+    color character varying(7) DEFAULT '#000000'::character varying
+);
+
+
+ALTER TABLE public.schools OWNER TO ct;
+
+--
+-- Name: schools_id_seq; Type: SEQUENCE; Schema: public; Owner: ct
+--
+
+CREATE SEQUENCE public.schools_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.schools_id_seq OWNER TO ct;
+
+--
+-- Name: schools_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: ct
+--
+
+ALTER SEQUENCE public.schools_id_seq OWNED BY public.schools.id;
+
+
+--
+-- Name: subjects; Type: TABLE; Schema: public; Owner: ct
+--
+
+CREATE TABLE public.subjects (
+    id integer NOT NULL,
+    name character varying(100) NOT NULL,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP
+);
+
+
+ALTER TABLE public.subjects OWNER TO ct;
+
+--
+-- Name: subjects_id_seq; Type: SEQUENCE; Schema: public; Owner: ct
+--
+
+CREATE SEQUENCE public.subjects_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.subjects_id_seq OWNER TO ct;
+
+--
+-- Name: subjects_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: ct
+--
+
+ALTER SEQUENCE public.subjects_id_seq OWNED BY public.subjects.id;
+
+
+--
+-- Name: users; Type: TABLE; Schema: public; Owner: ct
+--
+
+CREATE TABLE public.users (
+    user_id bigint NOT NULL,
+    username character varying(100),
+    role character(1)
+);
+
+
+ALTER TABLE public.users OWNER TO ct;
+
+--
+-- Name: audit_logs id; Type: DEFAULT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.audit_logs ALTER COLUMN id SET DEFAULT nextval('public.audit_logs_id_seq'::regclass);
+
+
+--
+-- Name: classes id; Type: DEFAULT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.classes ALTER COLUMN id SET DEFAULT nextval('public.classes_id_seq'::regclass);
+
+
+--
+-- Name: messages id; Type: DEFAULT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.messages ALTER COLUMN id SET DEFAULT nextval('public.messages_id_seq'::regclass);
+
+
+--
+-- Name: schedules id; Type: DEFAULT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.schedules ALTER COLUMN id SET DEFAULT nextval('public.schedules_id_seq'::regclass);
+
+
+--
+-- Name: school_slots id; Type: DEFAULT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.school_slots ALTER COLUMN id SET DEFAULT nextval('public.school_slots_id_seq'::regclass);
+
+
+--
+-- Name: schools id; Type: DEFAULT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.schools ALTER COLUMN id SET DEFAULT nextval('public.schools_id_seq'::regclass);
+
+
+--
+-- Name: subjects id; Type: DEFAULT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.subjects ALTER COLUMN id SET DEFAULT nextval('public.subjects_id_seq'::regclass);
+
+
+--
+-- Data for Name: audit_logs; Type: TABLE DATA; Schema: public; Owner: ct
+--
+
+COPY public.audit_logs (id, user_id, action, details, status, "timestamp") FROM stdin;
+1	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 13:27:18.939965
+2	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 13:37:29.774986
+3	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 13:41:25.156253
+4	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 13:45:33.408033
+5	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 13:45:40.911256
+6	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 14:07:15.853653
+7	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 14:07:43.715255
+8	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 14:07:50.145409
+9	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 14:09:34.361217
+10	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 14:11:11.242409
+11	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 14:13:23.84299
+12	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 14:23:16.135618
+13	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 14:23:35.406552
+14	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 14:23:42.097758
+15	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 14:23:46.060429
+16	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 14:23:49.979493
+17	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 14:24:46.2472
+18	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 14:24:50.50209
+19	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 14:25:43.68594
+20	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 14:29:27.504508
+21	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 14:29:30.896499
+22	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 14:29:36.514115
+23	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 14:36:27.589911
+24	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 14:37:22.258715
+25	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 14:37:37.182781
+26	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 14:37:42.517067
+27	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 14:38:00.329762
+28	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 14:38:52.075455
+29	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 14:39:05.140682
+30	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 15:00:42.808805
+31	1260212044	READ_SCHEDULE		SUCCESS	2026-03-09 15:19:44.610751
+\.
+
+
+--
+-- Data for Name: classes; Type: TABLE DATA; Schema: public; Owner: ct
+--
+
+COPY public.classes (id, school_id, name, created_at) FROM stdin;
+1	1	1.6	2026-03-09 12:10:16.4789
+2	2	1A4	2026-03-09 12:10:30.122267
+3	1	1.2	2026-03-09 12:10:43.257875
+4	2	1A1	2026-03-09 12:10:48.747846
+5	1	2.2	2026-03-09 12:11:18.790963
+6	1	2.3	2026-03-09 12:11:38.088178
+7	2	4A4	2026-03-09 12:12:32.961262
+8	2	3A4	2026-03-09 12:12:49.715787
+9	2	5A1	2026-03-09 12:13:06.518813
+10	4	1A2	2026-03-09 12:13:51.152112
+11	4	2A2	2026-03-09 12:14:03.898342
+12	4	2A3	2026-03-09 12:14:14.514765
+13	1	1.5	2026-03-09 12:14:24.314949
+14	1	1.7	2026-03-09 12:14:53.379342
+15	1	1.1	2026-03-09 12:15:03.725995
+16	1	1.4	2026-03-09 12:15:13.448609
+17	1	2.5	2026-03-09 12:15:42.481828
+18	4	2.5	2026-03-09 12:16:34.036853
+19	4	1.8	2026-03-09 12:16:48.007422
+20	3	2C	2026-03-09 12:17:29.205208
+21	3	2D	2026-03-09 12:17:36.711246
+22	3	1G	2026-03-09 12:18:05.265691
+23	3	1E	2026-03-09 12:36:29.278273
+24	3	1B	2026-03-09 12:36:37.288791
+25	1	1	2026-03-09 14:24:22.130474
+26	1	2	2026-03-09 14:24:32.105342
+\.
+
+
+--
+-- Data for Name: media_cache; Type: TABLE DATA; Schema: public; Owner: ct
+--
+
+COPY public.media_cache (cache_key, file_id, file_unique_id, local_path, content_hash, updated_at) FROM stdin;
+schedule_current_week	AgACAgUAAxkDAAIdTmmuv5QfSlAyw1xlzEiaiiA3t9SSAAJTD2sb7J55VTEzymbYdlK3AQADAgADdwADOgQ	AQADUw9rG-yeeVV8	/app/png/schedule_combined.png	562416898d58f6d73817d1ef11cddcf5	2026-03-09 14:39:09.984557
+\.
+
+
+--
+-- Data for Name: messages; Type: TABLE DATA; Schema: public; Owner: ct
+--
+
+COPY public.messages (id, user_id, content, created_at) FROM stdin;
+1	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIR-mmpk1UQ6GMdnmETdHwd66hdaCKQAAKDAAMG_uETuJZqbtcu28M6BA	2026-03-09 07:39:09.354736
+2	1260212044	🔘 🏫 Trường	2026-03-09 07:39:17.43755
+3	1260212044	🔘 ⏰ Khung giờ	2026-03-09 07:39:26.173306
+4	1260212044	🔘 menu:addsession	2026-03-09 07:39:28.448879
+5	1260212044	🔘 addsession_school:1	2026-03-09 07:39:38.349163
+6	1260212044	🔘 session_choose_period:sang	2026-03-09 07:39:40.864906
+7	1260212044	🔘 session_select_period:1	2026-03-09 07:39:42.725106
+8	1260212044	🔘 session_period_done	2026-03-09 07:39:44.387819
+9	1260212044	💬 7h30-8h5	2026-03-09 07:39:54.174977
+10	1260212044	🔘 menu:addsession	2026-03-09 07:39:59.933331
+11	1260212044	🔘 addsession_school:1	2026-03-09 07:40:01.93174
+12	1260212044	🔘 session_choose_period:sang	2026-03-09 07:40:04.340676
+13	1260212044	🔘 session_select_period:2	2026-03-09 07:40:07.14637
+14	1260212044	🔘 session_period_done	2026-03-09 07:40:08.812942
+15	1260212044	💬 8h10-8h45	2026-03-09 07:40:15.568154
+16	1260212044	🔘 menu:addsession	2026-03-09 07:40:26.417871
+17	1260212044	🔘 addsession_school:1	2026-03-09 07:40:29.174748
+18	1260212044	🔘 session_choose_period:sang	2026-03-09 07:40:30.842259
+19	1260212044	🔘 session_select_period:3	2026-03-09 07:40:32.959645
+20	1260212044	🔘 session_period_done	2026-03-09 07:40:34.226471
+21	1260212044	💬 9h10-9h45	2026-03-09 07:40:42.870145
+22	1260212044	🔘 menu:addsession	2026-03-09 07:40:48.543949
+23	1260212044	🔘 addsession_school:1	2026-03-09 07:40:51.742567
+24	1260212044	🔘 session_choose_period:sang	2026-03-09 07:40:54.078087
+25	1260212044	🔘 session_select_period:4	2026-03-09 07:40:56.249123
+26	1260212044	🔘 session_period_done	2026-03-09 07:40:58.443328
+27	1260212044	💬 9h50-10h25	2026-03-09 07:41:07.883027
+28	7497383034	🔘 🗓️ Xem lịch	2026-03-09 08:25:51.279607
+29	7497383034	🔘 📚 Lịch dạy	2026-03-09 08:25:58.970908
+30	7497383034	🔘 classes_filter:all	2026-03-09 08:26:02.53048
+31	7497383034	🔘 menu:addclass	2026-03-09 08:26:06.094627
+32	7497383034	🔘 addclass_date:20260309	2026-03-09 08:26:12.196035
+33	7497383034	🔘 addclass_period_type:chieu	2026-03-09 08:26:17.824253
+34	7497383034	🔘 menu:editclass	2026-03-09 08:26:24.450265
+35	7497383034	🔘 addclass_period_type:sang	2026-03-09 08:26:29.192328
+36	7497383034	🔘 addclass_school:1	2026-03-09 08:26:32.000623
+37	7497383034	🔘 classes_filter:current_week	2026-03-09 08:26:40.845415
+38	7497383034	🔘 menu:delclass	2026-03-09 08:26:45.482915
+39	7497383034	🔘 menu:addclass	2026-03-09 08:26:48.351545
+40	7497383034	🔘 addclass_date:20260309	2026-03-09 08:26:52.049338
+41	7497383034	🔘 addclass_period_type:chieu	2026-03-09 08:26:54.940154
+42	7497383034	🔘 🏫 Trường	2026-03-09 08:27:36.574852
+43	7497383034	🔘 menu:editschool	2026-03-09 08:27:43.870041
+44	7497383034	🔘 school_edit_select:2	2026-03-09 08:27:47.250411
+45	7497383034	🔘 🌊 Ping	2026-03-09 08:28:06.767746
+46	7497383034	🔘 🗓️ Xem lịch	2026-03-09 08:28:14.849268
+47	7497383034	🔘 ⏰ Khung giờ	2026-03-09 08:28:35.901806
+48	7497383034	🔘 menu:addsession	2026-03-09 08:28:44.793035
+49	7497383034	🔘 addsession_school:2	2026-03-09 08:28:47.909841
+50	7497383034	🔘 session_choose_period:chieu	2026-03-09 08:28:52.115242
+51	7497383034	🔘 session_select_period:1	2026-03-09 08:28:57.297546
+52	7497383034	🔘 session_period_done	2026-03-09 08:29:02.53117
+53	7497383034	💬 13:45 - 14:25	2026-03-09 08:29:40.756827
+54	7497383034	🔘 session_select_period:3	2026-03-09 08:29:47.584519
+55	7497383034	🔘 session_select_period:2	2026-03-09 08:29:57.729058
+56	7497383034	🔘 session_select_period:3	2026-03-09 08:30:02.444726
+57	7497383034	💬 14:30 - 15:05	2026-03-09 08:30:44.456858
+58	7497383034	🔘 session_period_done	2026-03-09 08:30:54.530984
+59	7497383034	🔘 session_select_school:2	2026-03-09 08:30:58.274181
+60	7497383034	💬 14:30 - 15:05	2026-03-09 08:31:07.152619
+61	7497383034	🔘 session_select_period:2	2026-03-09 08:31:25.883706
+62	7497383034	🔘 session_select_period:3	2026-03-09 08:31:27.836866
+63	7497383034	🔘 session_select_period:2	2026-03-09 08:31:29.60986
+64	7497383034	🔘 session_period_done	2026-03-09 08:31:31.951224
+65	7497383034	🔘 session_select_school:2	2026-03-09 08:31:37.921061
+66	7497383034	💬 15:45 - 16:25	2026-03-09 08:31:59.164996
+67	7497383034	🔘 session_select_school:1	2026-03-09 08:32:10.707208
+68	7497383034	🔘 📚 Lịch dạy	2026-03-09 08:32:24.939418
+69	7497383034	🔘 classes_filter:all	2026-03-09 08:32:28.525257
+70	7497383034	🔘 menu:editclass	2026-03-09 08:32:32.295739
+71	7497383034	🔘 menu:addclass	2026-03-09 08:32:34.536479
+72	7497383034	🔘 addclass_date:20260309	2026-03-09 08:32:37.545137
+73	7497383034	🔘 addclass_period_type:chieu	2026-03-09 08:32:42.279508
+74	7497383034	🔘 addclass_school:2	2026-03-09 08:32:46.41527
+75	7497383034	🔘 addclass_period:1	2026-03-09 08:32:50.98226
+76	7497383034	🔘 ⏰ Khung giờ	2026-03-09 08:32:59.38569
+77	7497383034	🔘 menu:editsession	2026-03-09 08:33:17.015467
+78	7497383034	🔘 editsession_school:2	2026-03-09 08:33:20.41749
+79	7497383034	🔘 editsession_slot:6	2026-03-09 08:33:24.200999
+80	7497383034	🔘 menu:delsession	2026-03-09 08:33:42.188168
+81	7497383034	🔘 delsession_school:2	2026-03-09 08:33:46.125421
+82	7497383034	🔘 delsession_slot:6	2026-03-09 08:33:48.70868
+83	7497383034	🔘 delsession_slot:7	2026-03-09 08:33:51.31017
+84	7497383034	🔘 menu:addsession	2026-03-09 08:33:55.738412
+85	7497383034	🔘 addsession_school:2	2026-03-09 08:33:59.064504
+86	7497383034	🔘 session_choose_period:chieu	2026-03-09 08:34:01.409467
+87	7497383034	🔘 session_select_period:2	2026-03-09 08:34:12.039476
+88	7497383034	🔘 session_period_done	2026-03-09 08:34:13.737334
+89	7497383034	💬 14:30 -15:05	2026-03-09 08:34:35.809497
+90	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIVYWmqkvLjy4joXfIK7T1LA-VQJS_rAAJFAAMG_uETwQfdT4zBL806BA	2026-03-09 09:20:32.467351
+91	1260212044	🔘 ⏰ Khung giờ	2026-03-09 09:20:37.109836
+92	1260212044	🎭 Sticker FileID:CAACAgUAAxkBAAIW82mqxu-ecCOy1jCwTUMDbOgtp6PFAAISEAACLFZIVPRSCh51LhxhOgQ	2026-03-09 09:48:00.972898
+93	7497383034	🔘 session_select_period:2	2026-03-09 11:17:56.609599
+94	7497383034	🔘 session_select_period:3	2026-03-09 11:17:58.115044
+95	7497383034	🔘 session_select_period:2	2026-03-09 11:18:00.771199
+96	7497383034	🔘 session_choose_period:chieu	2026-03-09 11:18:05.2868
+97	7497383034	🔘 session_select_period:3	2026-03-09 11:18:10.231733
+98	7497383034	🔘 session_period_done	2026-03-09 11:18:12.44077
+99	7497383034	🔘 session_select_school:2	2026-03-09 11:18:16.022428
+100	7497383034	💬 15:45 -16:25	2026-03-09 11:43:14.896366
+101	7497383034	🔘 session_select_school:1	2026-03-09 11:43:34.072242
+102	1260212044	🔘 ⏰ Khung giờ	2026-03-09 11:43:52.265531
+103	7497383034	🔘 session_select_school:1	2026-03-09 11:44:09.319239
+104	7497383034	💬 14:00 - 14:35	2026-03-09 11:44:34.344492
+105	7497383034	🔘 menu:editsession	2026-03-09 11:44:40.613877
+106	7497383034	🔘 editsession_school:1	2026-03-09 11:45:12.784527
+107	1260212044	🔘 menu:addsession	2026-03-09 11:45:44.786989
+108	1260212044	🔘 addsession_school:1	2026-03-09 11:45:47.211658
+109	1260212044	🔘 session_choose_period:chieu	2026-03-09 11:46:11.137168
+110	7497383034	🔘 menu:addsession	2026-03-09 11:46:31.450985
+111	7497383034	🔘 addsession_school:1	2026-03-09 11:46:37.036945
+112	7497383034	🔘 session_choose_period:chieu	2026-03-09 11:46:47.65297
+113	7497383034	🔘 session_select_period:1	2026-03-09 11:46:50.010102
+114	7497383034	🔘 session_period_done	2026-03-09 11:46:53.174092
+115	7497383034	💬 14:00 -14:35	2026-03-09 11:48:15.639658
+116	7497383034	🔘 session_select_period:2	2026-03-09 11:48:19.326155
+117	7497383034	🔘 session_period_done	2026-03-09 11:48:22.215273
+118	7497383034	🔘 session_select_school:1	2026-03-09 11:48:30.632301
+119	1260212044	🎭 Sticker FileID:CAACAgUAAxkBAAIagWmus5eKiAQZiEJsgk00eDmrhFDDAALaIAACscioVJpVXStu0BeQOgQ	2026-03-09 11:48:40.18227
+120	1260212044	🔘 📊 Xuất Excel	2026-03-09 11:48:41.956405
+121	7497383034	💬 14:40-15:15	2026-03-09 11:49:04.127033
+122	7497383034	🔘 menu:editsession	2026-03-09 11:49:14.24638
+123	7497383034	🔘 editsession_school:1	2026-03-09 11:49:23.989028
+124	7497383034	🔘 menu:addsession	2026-03-09 11:49:54.400533
+125	7497383034	🔘 addsession_school:1	2026-03-09 11:49:59.249019
+126	7497383034	🔘 session_choose_period:chieu	2026-03-09 11:50:01.413882
+127	7497383034	🔘 session_select_period:2	2026-03-09 11:50:04.198028
+128	7497383034	🔘 session_period_done	2026-03-09 11:50:06.298473
+129	7497383034	💬 14:40-15:15	2026-03-09 11:50:23.015131
+130	7497383034	🔘 session_select_period:2	2026-03-09 11:50:43.713034
+131	7497383034	🔘 session_select_period:3	2026-03-09 11:50:47.806588
+132	7497383034	🔘 session_select_period:2	2026-03-09 11:50:49.725132
+133	7497383034	🔘 session_period_done	2026-03-09 11:50:51.60259
+134	1260212044	🎭 Sticker FileID:CAACAgUAAxkBAAIalmmutCCm4XvQJdKndtm7gTsmEMstAAKdGgACf_FpVdBy27Pbn2zXOgQ	2026-03-09 11:50:57.262585
+135	7497383034	🔘 session_select_school:1	2026-03-09 11:50:57.985177
+136	1260212044	🔘 ⏰ Khung giờ	2026-03-09 11:51:09.10138
+137	7497383034	💬 15:45-16:20	2026-03-09 11:51:21.83145
+138	1260212044	🔘 ⏰ Khung giờ	2026-03-09 11:51:26.260772
+139	7497383034	🔘 menu:editsession	2026-03-09 11:51:36.752033
+140	7497383034	🔘 menu:delsession	2026-03-09 11:51:38.065821
+141	7497383034	🔘 delsession_school:1	2026-03-09 11:51:42.133871
+142	7497383034	🔘 delsession_school:2	2026-03-09 11:51:48.649615
+143	7497383034	🔘 menu:addsession	2026-03-09 11:52:06.886244
+144	7497383034	🔘 addsession_school:1	2026-03-09 11:52:10.629565
+145	7497383034	🔘 session_choose_period:chieu	2026-03-09 11:52:12.543736
+146	7497383034	🔘 session_select_period:3	2026-03-09 11:52:22.15493
+147	7497383034	🔘 session_select_period:4	2026-03-09 11:52:32.25043
+148	7497383034	🔘 session_select_period:4	2026-03-09 11:52:38.874483
+149	7497383034	🔘 session_period_done	2026-03-09 11:52:41.513207
+150	7497383034	💬 15:45-16:20	2026-03-09 11:52:58.900599
+151	7497383034	💬 .	2026-03-09 11:53:20.915773
+152	7497383034	💬 😢	2026-03-09 11:53:31.697896
+153	7497383034	🎭 Sticker FileID:CAACAgUAAxkBAAIar2mutOXnzv1XOPKXd5FtWLQtmMUqAAIVGwACkI_gVFkh03bm2LhcOgQ	2026-03-09 11:54:14.094273
+154	7497383034	🔘 🏫 Trường	2026-03-09 11:54:27.191489
+155	7497383034	🔘 📚 Lịch dạy	2026-03-09 11:54:57.334146
+156	7497383034	🔘 classes_filter:current_week	2026-03-09 11:55:00.151908
+157	7497383034	🔘 ⏰ Khung giờ	2026-03-09 11:55:09.817451
+158	7497383034	🔘 menu:addsession	2026-03-09 11:55:42.647299
+159	7497383034	🔘 addsession_school:3	2026-03-09 11:55:49.477958
+160	7497383034	🔘 session_choose_period:sang	2026-03-09 11:55:52.264757
+161	1260212044	🔘 ⏰ Khung giờ	2026-03-09 11:57:36.847488
+162	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIZ3GmsWeFK0hfzrbWezWTDeGqnohnPAAJfAAMG_uETB3oXAbAfvuk6BA	2026-03-09 12:01:02.281846
+163	1260212044	🔘 ⏰ Khung giờ	2026-03-09 12:01:04.709236
+164	1260212044	🔘 menu:addsession	2026-03-09 12:01:11.737055
+165	1260212044	🔘 addsession_school:3	2026-03-09 12:01:14.981242
+166	1260212044	🔘 session_choose_period:sang	2026-03-09 12:01:28.997046
+167	1260212044	🔘 session_select_period:1	2026-03-09 12:01:31.461797
+168	7497383034	🔘 session_select_period:1	2026-03-09 12:01:32.708647
+169	1260212044	🔘 session_period_done	2026-03-09 12:01:33.964694
+170	7497383034	🔘 session_period_done	2026-03-09 12:01:34.806943
+171	1260212044	💬 7H30-8H05	2026-03-09 12:01:36.576682
+172	1260212044	🔘 session_choose_period:sang	2026-03-09 12:01:39.17596
+173	1260212044	🔘 addsession_school:3	2026-03-09 12:01:41.397042
+174	1260212044	🔘 session_choose_period:sang	2026-03-09 12:01:43.367373
+175	1260212044	🔘 session_select_period:2	2026-03-09 12:01:45.349901
+176	1260212044	💬 8H10-8H45	2026-03-09 12:01:50.482732
+177	1260212044	🔘 addsession_school:3	2026-03-09 12:01:53.98122
+178	1260212044	🔘 session_choose_period:sang	2026-03-09 12:01:56.059239
+179	1260212044	🔘 session_select_period:3	2026-03-09 12:01:58.34945
+180	1260212044	🔘 session_period_done	2026-03-09 12:01:59.568788
+181	7497383034	💬 7:30-8:05	2026-03-09 12:02:03.184566
+182	1260212044	💬 9H10-9H45	2026-03-09 12:02:04.173572
+183	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIZ3GmsWeFK0hfzrbWezWTDeGqnohnPAAJfAAMG_uETB3oXAbAfvuk6BA	2026-03-09 12:02:09.309758
+184	7497383034	🔘 session_select_period:2	2026-03-09 12:02:11.378499
+185	1260212044	🔘 ⏰ Khung giờ	2026-03-09 12:02:13.175869
+186	7497383034	🔘 session_select_period:3	2026-03-09 12:02:15.45717
+187	7497383034	🔘 session_select_period:4	2026-03-09 12:02:16.697414
+188	1260212044	🔘 menu:addsession	2026-03-09 12:02:17.993602
+189	7497383034	🔘 session_period_done	2026-03-09 12:02:29.06221
+190	1260212044	🔘 addsession_school:3	2026-03-09 12:02:32.480993
+191	7497383034	🔘 session_select_school:3	2026-03-09 12:02:33.945767
+192	1260212044	🔘 session_choose_period:sang	2026-03-09 12:02:34.784166
+193	1260212044	🔘 session_select_period:2	2026-03-09 12:02:36.836672
+194	1260212044	🔘 session_period_done	2026-03-09 12:02:38.235545
+195	1260212044	💬 8H10-8H45	2026-03-09 12:02:42.991213
+196	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIVGGmqeNBY1phIbASqmz0XUKOM7yjQAAJjAAMG_uEThxI958Qqr5Q6BA	2026-03-09 12:02:44.950703
+197	1260212044	🔘 ⏰ Khung giờ	2026-03-09 12:02:46.913696
+198	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIZ4WmsWkTX1E_nFssQLH6LwMy8OyOEAAJbAAMG_uETqD_Ct7eGXzU6BA	2026-03-09 12:03:02.588574
+199	7497383034	💬 8:10-8:45	2026-03-09 12:03:03.193994
+200	1260212044	🔘 ⏰ Khung giờ	2026-03-09 12:03:04.874641
+201	7497383034	🔘 menu:editsession	2026-03-09 12:03:13.631973
+202	7497383034	🔘 menu:delsession	2026-03-09 12:03:15.651752
+203	1260212044	🔘 menu:addsession	2026-03-09 12:03:17.877553
+204	7497383034	🔘 delsession_school:3	2026-03-09 12:03:19.546992
+205	1260212044	🔘 addsession_school:3	2026-03-09 12:03:20.387068
+206	1260212044	🔘 session_choose_period:sang	2026-03-09 12:03:22.571279
+207	1260212044	🔘 session_select_period:4	2026-03-09 12:03:25.163249
+208	1260212044	🔘 session_period_done	2026-03-09 12:03:27.813827
+209	7497383034	🔘 delsession_slot:21	2026-03-09 12:03:29.934561
+210	1260212044	💬 9H50-10H25	2026-03-09 12:03:30.877441
+211	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIa8GmutxYNVJUkNisn0B3MMFNCObBMAAJWAAMG_uET1zDS6OGs_fs6BA	2026-03-09 12:03:34.339589
+212	1260212044	🔘 ⏰ Khung giờ	2026-03-09 12:03:37.053809
+213	7497383034	🔘 menu:addsession	2026-03-09 12:03:51.163561
+214	1260212044	🔘 ⏰ Khung giờ	2026-03-09 12:04:15.015668
+215	1260212044	🔘 menu:addsession	2026-03-09 12:04:35.93653
+216	1260212044	🔘 addsession_school:3	2026-03-09 12:04:37.585585
+217	1260212044	🔘 session_choose_period:chieu	2026-03-09 12:04:39.803969
+218	1260212044	🔘 session_select_period:1	2026-03-09 12:04:42.573762
+219	1260212044	🔘 session_period_done	2026-03-09 12:04:43.806931
+220	1260212044	💬 14H00-14H35	2026-03-09 12:04:45.414599
+221	1260212044	🔘 addsession_school:3	2026-03-09 12:05:15.112757
+222	1260212044	🔘 session_choose_period:chieu	2026-03-09 12:05:17.402687
+223	1260212044	🔘 session_select_period:2	2026-03-09 12:05:19.41939
+224	1260212044	🔘 session_period_done	2026-03-09 12:05:20.702534
+225	1260212044	💬 14H40-15H15	2026-03-09 12:05:24.966228
+226	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIReWmphYYuGPZ4ASZSHt5YG490qm5BAAI8AAMG_uET-JmXgXtEQO46BA	2026-03-09 12:05:30.570718
+227	1260212044	🔘 ⏰ Khung giờ	2026-03-09 12:05:32.772619
+228	1260212044	🔘 menu:addsession	2026-03-09 12:05:35.797474
+229	1260212044	🔘 addsession_school:3	2026-03-09 12:05:38.055613
+230	1260212044	💬 15H45-16H20	2026-03-09 12:05:39.512069
+231	1260212044	🔘 session_choose_period:chieu	2026-03-09 12:05:40.91016
+232	1260212044	🔘 session_select_period:3	2026-03-09 12:05:43.389036
+233	1260212044	🔘 session_period_done	2026-03-09 12:05:44.603627
+234	1260212044	💬 15H45-16H20	2026-03-09 12:05:46.449348
+235	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIRG2mpeV2WpkLRSD3BUDwKcJFzX9HjAAI6AAMG_uET_4YYEQpDUMc6BA	2026-03-09 12:06:13.208954
+236	1260212044	🔘 ⏰ Khung giờ	2026-03-09 12:06:15.071793
+237	1260212044	🔘 menu:addsession	2026-03-09 12:06:18.290817
+238	1260212044	🔘 addsession_school:4	2026-03-09 12:06:25.193899
+239	1260212044	🔘 session_choose_period:sang	2026-03-09 12:06:27.238669
+240	1260212044	🔘 session_choose_period:chieu	2026-03-09 12:06:28.889145
+241	1260212044	🔘 session_select_period:1	2026-03-09 12:06:30.498984
+242	1260212044	🔘 session_period_done	2026-03-09 12:06:31.704161
+243	1260212044	💬 14H00-14H40	2026-03-09 12:06:33.134958
+244	1260212044	🔘 addsession_school:4	2026-03-09 12:06:35.794223
+245	1260212044	🔘 session_choose_period:chieu	2026-03-09 12:06:37.322925
+246	1260212044	🔘 session_select_period:2	2026-03-09 12:06:43.549231
+247	1260212044	🔘 session_period_done	2026-03-09 12:06:44.723454
+248	1260212044	💬 14H45-15H25	2026-03-09 12:06:46.008477
+249	1260212044	🔘 addsession_school:4	2026-03-09 12:06:52.937916
+250	1260212044	🔘 session_choose_period:chieu	2026-03-09 12:06:54.626174
+251	7497383034	🎭 Sticker FileID:CAACAgUAAxkBAAIbHGmut98TRfPoCJJpitRT7M-VjGVIAAK_AgACMRXoV2btquuN_Bz1OgQ	2026-03-09 12:06:55.906989
+252	1260212044	🔘 session_select_period:3	2026-03-09 12:06:58.442956
+253	1260212044	🔘 session_period_done	2026-03-09 12:07:02.413118
+254	1260212044	💬 15H50-16H30	2026-03-09 12:07:04.054481
+255	7497383034	🔘 📚 Lịch dạy	2026-03-09 12:07:04.784454
+256	7497383034	🔘 classes_filter:current_week	2026-03-09 12:07:08.390855
+257	7497383034	🔘 menu:addclass	2026-03-09 12:07:11.266234
+258	7497383034	🔘 addclass_date:20260309	2026-03-09 12:07:14.019579
+259	1260212044	🎭 Sticker FileID:CAACAgUAAxkBAAIbJ2mut_TXDM-O25V6pAVIyEjjmLrDAAJZHwAC4OVpVVVnYM5ZSWZ-OgQ	2026-03-09 12:07:16.614922
+260	7497383034	🔘 addclass_period_type:chieu	2026-03-09 12:07:17.107687
+261	1260212044	🔘 ⏰ Khung giờ	2026-03-09 12:07:18.775208
+262	7497383034	🔘 addclass_school:2	2026-03-09 12:07:20.7988
+263	7497383034	🔘 addclass_period:1	2026-03-09 12:07:24.1561
+264	7497383034	🔘 📖 Môn học	2026-03-09 12:07:29.653737
+265	7497383034	🔘 menu:addsubject	2026-03-09 12:07:34.022022
+266	7497383034	💬 Kns	2026-03-09 12:07:40.862734
+267	7497383034	💬 KNS	2026-03-09 12:07:50.358183
+268	1260212044	🔘 📖 Môn học	2026-03-09 12:07:52.824739
+269	1260212044	🔘 📖 Môn học	2026-03-09 12:07:58.543212
+270	7497383034	🔘 menu:addsubject	2026-03-09 12:07:59.397277
+271	1260212044	🔘 menu:addsubject	2026-03-09 12:08:00.36284
+272	1260212044	💬 KNS	2026-03-09 12:08:03.895859
+273	1260212044	🔘 menu:addsubject	2026-03-09 12:08:05.731162
+274	7497383034	💬 KNS	2026-03-09 12:08:06.582547
+275	1260212044	💬 CDS	2026-03-09 12:08:11.526394
+276	1260212044	🔘 menu:addsubject	2026-03-09 12:08:12.821592
+277	7497383034	💬 Lòn	2026-03-09 12:08:14.080661
+278	1260212044	💬 STEAM	2026-03-09 12:08:17.481183
+279	1260212044	🎭 Sticker FileID:CAACAgUAAxkBAAIbJ2mut_TXDM-O25V6pAVIyEjjmLrDAAJZHwAC4OVpVVVnYM5ZSWZ-OgQ	2026-03-09 12:08:26.298485
+280	1260212044	🔘 📖 Môn học	2026-03-09 12:08:28.058663
+281	1260212044	🔘 📖 Môn học	2026-03-09 12:09:07.234967
+282	1260212044	🔘 ⏰ Khung giờ	2026-03-09 12:09:10.309742
+283	1260212044	🔘 📚 Lịch dạy	2026-03-09 12:09:14.569901
+284	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIbTWmuuICt3t18XkgqbXBkfO70cXIKAAI_AAMG_uETzD1mZkVur-o6BA	2026-03-09 12:09:36.564854
+285	1260212044	🔘 📚 Lịch dạy	2026-03-09 12:09:38.622993
+286	7497383034	🎭 Sticker FileID:CAACAgUAAxkBAAIbT2muuIMiu7n6FsopmbGMUKkXrOl4AAJUAwAC2ZToV-8FdrYiSWMCOgQ	2026-03-09 12:09:39.444912
+287	1260212044	🔘 classes_filter:current_week	2026-03-09 12:09:42.031079
+288	1260212044	🔘 menu:addclass	2026-03-09 12:09:44.154148
+289	1260212044	🔘 addclass_date:20260311	2026-03-09 12:09:46.74216
+290	7497383034	🔘 🗓️ Xem lịch	2026-03-09 12:09:47.562745
+291	1260212044	🔘 addclass_period_type:sang	2026-03-09 12:09:51.107224
+292	1260212044	🔘 addclass_school:1	2026-03-09 12:09:56.349614
+293	7497383034	🔘 📚 Lịch dạy	2026-03-09 12:09:57.18878
+294	7497383034	🔘 classes_filter:current_week	2026-03-09 12:09:59.931183
+295	7497383034	🔘 menu:addclass	2026-03-09 12:10:02.676705
+296	7497383034	🔘 addclass_date:20260309	2026-03-09 12:10:05.15918
+297	1260212044	🔘 addclass_period:1	2026-03-09 12:10:08.061236
+298	7497383034	🔘 addclass_period_type:chieu	2026-03-09 12:10:08.996376
+299	1260212044	🔘 addclass_subject:1	2026-03-09 12:10:10.217628
+300	7497383034	🔘 addclass_school:2	2026-03-09 12:10:12.192802
+301	7497383034	🔘 addclass_period:1	2026-03-09 12:10:14.756225
+302	1260212044	💬 1.6	2026-03-09 12:10:16.499461
+303	7497383034	🔘 addclass_subject:1	2026-03-09 12:10:17.725621
+304	1260212044	🔘 addclass_done	2026-03-09 12:10:21.888846
+305	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIbTWmuuICt3t18XkgqbXBkfO70cXIKAAI_AAMG_uETzD1mZkVur-o6BA	2026-03-09 12:10:23.968459
+306	1260212044	🔘 📚 Lịch dạy	2026-03-09 12:10:25.384858
+307	1260212044	🔘 classes_filter:current_week	2026-03-09 12:10:27.933525
+308	7497383034	💬 1A4	2026-03-09 12:10:29.683481
+309	1260212044	🔘 menu:editclass	2026-03-09 12:10:31.340965
+310	1260212044	🔘 editclass_pick_date:20260311	2026-03-09 12:10:33.389822
+311	7497383034	🔘 addclass_continue	2026-03-09 12:10:34.67346
+312	1260212044	🔘 editclass_pick_slot:1:1	2026-03-09 12:10:37.309854
+313	7497383034	🔘 addclass_period:3	2026-03-09 12:10:38.176963
+314	1260212044	🔘 editclass_change_class	2026-03-09 12:10:40.061739
+315	7497383034	🔘 addclass_subject:1	2026-03-09 12:10:40.92547
+316	1260212044	💬 1.2	2026-03-09 12:10:43.280039
+317	7497383034	💬 1A1	2026-03-09 12:10:48.291384
+318	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIQ5WmpcussBu1NV7zkgyPh3jo-12AqAAI7AAMG_uETMf7vv0mDoS46BA	2026-03-09 12:10:49.184546
+319	1260212044	🔘 📚 Lịch dạy	2026-03-09 12:10:50.51146
+320	1260212044	🔘 classes_filter:current_week	2026-03-09 12:10:53.057452
+321	1260212044	🔘 menu:addclass	2026-03-09 12:10:56.337288
+322	1260212044	🔘 addclass_date:20260311	2026-03-09 12:11:01.850124
+323	7497383034	🔘 addclass_done	2026-03-09 12:11:03.12721
+324	1260212044	🔘 addclass_period_type:sang	2026-03-09 12:11:04.398445
+325	1260212044	🔘 addclass_school:1	2026-03-09 12:11:05.961569
+326	1260212044	🔘 addclass_period:2	2026-03-09 12:11:10.779732
+327	1260212044	🔘 addclass_subject:1	2026-03-09 12:11:14.378747
+328	7497383034	🔘 addclass_school:2	2026-03-09 12:11:16.304396
+329	1260212044	💬 2.2	2026-03-09 12:11:18.8116
+330	1260212044	🔘 addclass_continue	2026-03-09 12:11:21.779273
+331	1260212044	🔘 addclass_period:3	2026-03-09 12:11:24.298474
+332	7497383034	🎭 Sticker FileID:CAACAgUAAxkBAAIbimmuuO_2tqIkUIZgxSNelvfmYoJyAAIeAgACIvLoV-fUI4SDmgiNOgQ	2026-03-09 12:11:27.671947
+333	1260212044	🔘 addclass_period:4	2026-03-09 12:11:32.076865
+334	7497383034	🔘 📚 Lịch dạy	2026-03-09 12:11:32.947112
+335	1260212044	🔘 addclass_subject:1	2026-03-09 12:11:34.625823
+336	7497383034	🔘 classes_filter:current_week	2026-03-09 12:11:35.774604
+337	1260212044	💬 2.3	2026-03-09 12:11:38.118543
+338	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIWTmmqrs8iw_Ku_U7QIFTMnadNbJTAAAJCAAMG_uETF0fOVaCwe286BA	2026-03-09 12:11:39.48532
+339	1260212044	🔘 📚 Lịch dạy	2026-03-09 12:11:40.875025
+340	7497383034	🔘 menu:addclass	2026-03-09 12:11:42.010872
+341	1260212044	🔘 classes_filter:current_week	2026-03-09 12:11:43.384315
+342	7497383034	🔘 addclass_date:20260310	2026-03-09 12:11:45.541501
+343	1260212044	🔘 menu:editclass	2026-03-09 12:11:53.148045
+344	1260212044	🔘 editclass_pick_date:20260311	2026-03-09 12:11:55.208154
+345	1260212044	🔘 editclass_pick_slot:1:1	2026-03-09 12:11:58.128056
+346	1260212044	🔘 editclass_pick_slot:1:2	2026-03-09 12:12:00.817974
+347	7497383034	🔘 addclass_date:20260310	2026-03-09 12:12:05.571147
+348	1260212044	🔘 menu:delclass	2026-03-09 12:12:07.945513
+349	7497383034	🔘 addclass_period_type:chieu	2026-03-09 12:12:10.803846
+350	1260212044	🔘 delclass_pick_date:20260311	2026-03-09 12:12:11.676038
+351	1260212044	🔘 delclass_pick_period:sang	2026-03-09 12:12:14.27476
+352	7497383034	🔘 addclass_school:2	2026-03-09 12:12:15.104712
+353	1260212044	🔘 delclass_pick_slot:1:1	2026-03-09 12:12:17.273556
+354	1260212044	🔘 class_delete_confirm:yes	2026-03-09 12:12:19.028228
+355	7497383034	🔘 addclass_period:1	2026-03-09 12:12:21.314029
+356	1260212044	🔘 delclass_pick_date:20260311	2026-03-09 12:12:22.159985
+357	1260212044	🔘 delclass_pick_period:sang	2026-03-09 12:12:24.011625
+358	7497383034	🔘 addclass_subject:2	2026-03-09 12:12:25.292464
+359	1260212044	🔘 delclass_pick_slot:1:2	2026-03-09 12:12:26.167656
+360	1260212044	🔘 class_delete_confirm:yes	2026-03-09 12:12:28.308141
+361	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIWTmmqrs8iw_Ku_U7QIFTMnadNbJTAAAJCAAMG_uETF0fOVaCwe286BA	2026-03-09 12:12:30.208966
+362	1260212044	🔘 📚 Lịch dạy	2026-03-09 12:12:31.526095
+363	7497383034	💬 4A4	2026-03-09 12:12:32.5228
+364	1260212044	🔘 classes_filter:current_week	2026-03-09 12:12:34.286702
+365	7497383034	🔘 addclass_continue	2026-03-09 12:12:36.014599
+366	7497383034	🔘 addclass_period:2	2026-03-09 12:12:40.508038
+367	1260212044	🔘 menu:addclass	2026-03-09 12:12:41.557228
+368	7497383034	🔘 addclass_subject:2	2026-03-09 12:12:43.178443
+369	1260212044	🔘 addclass_date:20260311	2026-03-09 12:12:45.291399
+370	1260212044	🔘 addclass_period_type:sang	2026-03-09 12:12:47.617486
+371	7497383034	💬 3A4	2026-03-09 12:12:49.244738
+372	7497383034	🔘 addclass_continue	2026-03-09 12:12:51.627872
+373	1260212044	🔘 addclass_school:1	2026-03-09 12:12:52.50965
+374	1260212044	🔘 addclass_period:2	2026-03-09 12:12:54.286609
+375	7497383034	🔘 addclass_period:3	2026-03-09 12:12:55.16964
+376	1260212044	🔘 addclass_subject:1	2026-03-09 12:12:56.943961
+377	7497383034	🔘 addclass_subject:2	2026-03-09 12:12:59.184356
+378	1260212044	💬 1.2	2026-03-09 12:13:00.072374
+379	1260212044	🔘 addclass_continue	2026-03-09 12:13:01.535909
+380	1260212044	🔘 addclass_period:3	2026-03-09 12:13:03.158035
+381	1260212044	🔘 addclass_subject:1	2026-03-09 12:13:04.859747
+382	7497383034	💬 5A1	2026-03-09 12:13:06.053688
+383	1260212044	💬 2.2	2026-03-09 12:13:07.155435
+384	7497383034	🔘 addclass_done	2026-03-09 12:13:08.87338
+385	1260212044	🔘 addclass_done	2026-03-09 12:13:12.447575
+386	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIRImmpekOEAAE7fhP2KslVBJWshmV3zwACRgADBv7hExM_8k4jI56UOgQ	2026-03-09 12:13:15.32694
+487	1260212044	🔘 addclass_continue	2026-03-09 12:17:30.69876
+387	7497383034	🎭 Sticker FileID:CAACAgUAAxkBAAIbz2muuVsYtAwTJC9nCbl5z2zGQpF9AAKGBwAC6cPhV4NkvOV2_XMeOgQ	2026-03-09 12:13:16.202596
+388	1260212044	🔘 📖 Môn học	2026-03-09 12:13:17.755874
+389	1260212044	🔘 🌊 Ping	2026-03-09 12:13:18.863399
+390	1260212044	🔘 📚 Lịch dạy	2026-03-09 12:13:19.32232
+391	1260212044	🔘 classes_filter:current_week	2026-03-09 12:13:21.983499
+392	1260212044	🔘 menu:addclass	2026-03-09 12:13:25.912667
+393	7497383034	🔘 📚 Lịch dạy	2026-03-09 12:13:27.987318
+394	1260212044	🔘 addclass_date:20260311	2026-03-09 12:13:29.558325
+395	7497383034	🔘 classes_filter:current_week	2026-03-09 12:13:31.509983
+396	1260212044	🔘 addclass_period_type:chieu	2026-03-09 12:13:33.024566
+397	7497383034	🔘 menu:addclass	2026-03-09 12:13:37.688668
+398	1260212044	🔘 addclass_school:4	2026-03-09 12:13:39.857252
+399	7497383034	🔘 addclass_date:20260310	2026-03-09 12:13:41.608299
+400	1260212044	🔘 addclass_period:1	2026-03-09 12:13:44.207493
+401	7497383034	🔘 addclass_period_type:sang	2026-03-09 12:13:45.039236
+402	1260212044	🔘 addclass_subject:1	2026-03-09 12:13:47.221232
+403	7497383034	🔘 addclass_school:1	2026-03-09 12:13:48.495235
+404	1260212044	💬 1A2	2026-03-09 12:13:51.182863
+405	7497383034	🔘 addclass_period:1	2026-03-09 12:13:52.489337
+406	1260212044	🔘 addclass_continue	2026-03-09 12:13:53.342568
+407	1260212044	🔘 addclass_period:2	2026-03-09 12:13:54.779373
+408	7497383034	🔘 addclass_subject:1	2026-03-09 12:13:55.810487
+409	1260212044	🔘 addclass_subject:1	2026-03-09 12:13:56.653149
+410	1260212044	💬 2A2	2026-03-09 12:14:03.923695
+411	1260212044	🔘 addclass_continue	2026-03-09 12:14:07.762985
+412	1260212044	🔘 addclass_period:3	2026-03-09 12:14:09.746444
+413	1260212044	🔘 addclass_subject:1	2026-03-09 12:14:11.859297
+414	1260212044	💬 2A3	2026-03-09 12:14:14.533112
+415	1260212044	🔘 addclass_done	2026-03-09 12:14:16.05147
+416	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIRImmpekOEAAE7fhP2KslVBJWshmV3zwACRgADBv7hExM_8k4jI56UOgQ	2026-03-09 12:14:17.348295
+417	1260212044	🔘 📚 Lịch dạy	2026-03-09 12:14:18.656356
+418	1260212044	🔘 classes_filter:current_week	2026-03-09 12:14:21.164589
+419	7497383034	💬 1.5	2026-03-09 12:14:23.857892
+420	1260212044	🔘 menu:addclass	2026-03-09 12:14:25.701915
+421	1260212044	🔘 addclass_date:20260312	2026-03-09 12:14:28.761683
+422	1260212044	🔘 addclass_period_type:sang	2026-03-09 12:14:31.191154
+423	1260212044	🔘 addclass_school:1	2026-03-09 12:14:33.328785
+424	1260212044	🔘 addclass_period:1	2026-03-09 12:14:35.330028
+425	1260212044	🔘 addclass_subject:1	2026-03-09 12:14:37.421869
+426	1260212044	💬 1.6	2026-03-09 12:14:41.620881
+427	1260212044	🔘 addclass_continue	2026-03-09 12:14:44.034894
+428	1260212044	🔘 addclass_period:2	2026-03-09 12:14:46.435943
+429	1260212044	🔘 addclass_subject:1	2026-03-09 12:14:48.758213
+430	1260212044	💬 1.7	2026-03-09 12:14:53.40452
+431	1260212044	🔘 addclass_continue	2026-03-09 12:14:55.959074
+432	1260212044	🔘 addclass_period:3	2026-03-09 12:14:58.86727
+433	1260212044	🔘 addclass_subject:1	2026-03-09 12:15:01.81122
+434	1260212044	💬 1.1	2026-03-09 12:15:03.756385
+435	1260212044	🔘 addclass_continue	2026-03-09 12:15:07.131419
+436	1260212044	🔘 addclass_period:4	2026-03-09 12:15:09.213304
+437	1260212044	🔘 addclass_subject:1	2026-03-09 12:15:11.439266
+438	1260212044	💬 1.4	2026-03-09 12:15:13.46933
+439	1260212044	🔘 addclass_done	2026-03-09 12:15:17.461098
+440	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIcEGmuudYsgYKcJMHmlltQDV4z1sXeAAJBAAMG_uETc9d5Q8BsDoo6BA	2026-03-09 12:15:18.312186
+441	1260212044	🔘 📚 Lịch dạy	2026-03-09 12:15:19.675528
+442	1260212044	🔘 classes_filter:current_week	2026-03-09 12:15:22.674133
+443	1260212044	🔘 classes_filter:current_week	2026-03-09 12:15:25.941297
+444	1260212044	🔘 menu:addclass	2026-03-09 12:15:27.405723
+445	1260212044	🔘 addclass_date:20260312	2026-03-09 12:15:29.603306
+446	1260212044	🔘 addclass_period_type:chieu	2026-03-09 12:15:32.178031
+447	1260212044	🔘 addclass_school:1	2026-03-09 12:15:34.954674
+448	1260212044	🔘 addclass_period:2	2026-03-09 12:15:38.098869
+449	1260212044	🔘 addclass_subject:1	2026-03-09 12:15:41.032407
+450	1260212044	💬 2.5	2026-03-09 12:15:42.498094
+451	1260212044	🔘 addclass_subject:1	2026-03-09 12:15:51.442935
+452	1260212044	💬 2.5	2026-03-09 12:15:57.0127
+453	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIcIWmuuf8f-6fFMp-zEZNGd_5i05TlAAJDAAMG_uETAaCi236qAcE6BA	2026-03-09 12:16:00.109396
+454	1260212044	🔘 📚 Lịch dạy	2026-03-09 12:16:01.749375
+455	1260212044	🔘 classes_filter:current_week	2026-03-09 12:16:04.644524
+456	1260212044	🔘 menu:addclass	2026-03-09 12:16:07.03556
+457	1260212044	🔘 addclass_date:20260312	2026-03-09 12:16:11.603424
+458	1260212044	🔘 addclass_period_type:chieu	2026-03-09 12:16:15.914863
+459	1260212044	🔘 addclass_school:2	2026-03-09 12:16:17.920692
+460	1260212044	🔘 addclass_period_type:chieu	2026-03-09 12:16:20.150897
+461	1260212044	🔘 addclass_school:4	2026-03-09 12:16:21.863253
+462	1260212044	🔘 addclass_period:2	2026-03-09 12:16:27.080553
+463	1260212044	🔘 addclass_subject:1	2026-03-09 12:16:30.896936
+464	1260212044	💬 2.5	2026-03-09 12:16:34.056326
+465	1260212044	🔘 addclass_continue	2026-03-09 12:16:35.806031
+466	1260212044	🔘 addclass_period:3	2026-03-09 12:16:41.548398
+467	1260212044	🔘 addclass_subject:1	2026-03-09 12:16:44.493487
+468	1260212044	💬 1.8	2026-03-09 12:16:48.027589
+469	7497383034	🔘 📚 Lịch dạy	2026-03-09 12:16:48.660669
+470	1260212044	🔘 addclass_done	2026-03-09 12:16:50.089941
+471	7497383034	🔘 classes_filter:current_week	2026-03-09 12:16:52.747591
+472	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIRImmpekOEAAE7fhP2KslVBJWshmV3zwACRgADBv7hExM_8k4jI56UOgQ	2026-03-09 12:16:55.525717
+473	7497383034	🔘 menu:editclass	2026-03-09 12:16:57.409399
+474	1260212044	🔘 📚 Lịch dạy	2026-03-09 12:16:58.437453
+475	1260212044	🔘 classes_filter:current_week	2026-03-09 12:17:01.896184
+476	1260212044	🔘 menu:addclass	2026-03-09 12:17:05.267942
+477	7497383034	🔘 menu:delclass	2026-03-09 12:17:06.149717
+478	1260212044	🔘 addclass_date:20260313	2026-03-09 12:17:07.70692
+479	1260212044	🔘 addclass_period_type:sang	2026-03-09 12:17:10.017963
+480	1260212044	🔘 addclass_school:1	2026-03-09 12:17:11.548385
+481	1260212044	🔘 addclass_school:3	2026-03-09 12:17:22.022173
+482	7497383034	🔘 delclass_pick_date:20260310	2026-03-09 12:17:22.882928
+483	1260212044	🔘 addclass_period:1	2026-03-09 12:17:24.642849
+484	1260212044	🔘 addclass_subject:2	2026-03-09 12:17:26.440952
+485	7497383034	🔘 delclass_pick_period:sang	2026-03-09 12:17:27.296973
+486	1260212044	💬 2C	2026-03-09 12:17:29.227932
+488	1260212044	🔘 addclass_period:2	2026-03-09 12:17:32.590973
+489	1260212044	🔘 addclass_subject:2	2026-03-09 12:17:34.505169
+490	1260212044	💬 2D	2026-03-09 12:17:36.731091
+491	1260212044	🔘 addclass_done	2026-03-09 12:17:38.496409
+492	7497383034	🔘 delclass_pick_slot:1:1	2026-03-09 12:17:39.346526
+493	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIcT2muumSfnf6WLeFxVyF_N0-vz9sWAAJEAAMG_uETbeTqAAFZq_srOgQ	2026-03-09 12:17:40.399092
+494	1260212044	🔘 📚 Lịch dạy	2026-03-09 12:17:41.879273
+495	1260212044	🔘 classes_filter:all	2026-03-09 12:17:45.297319
+496	7497383034	🔘 class_delete_confirm:yes	2026-03-09 12:17:48.162873
+497	1260212044	🔘 menu:addclass	2026-03-09 12:17:49.340363
+498	1260212044	🔘 addclass_date:20260313	2026-03-09 12:17:54.163566
+499	1260212044	🔘 addclass_period_type:chieu	2026-03-09 12:17:55.792088
+500	7497383034	🔘 menu:addclass	2026-03-09 12:17:57.143891
+501	1260212044	🔘 addclass_school:3	2026-03-09 12:17:58.258924
+502	1260212044	🔘 addclass_period:1	2026-03-09 12:18:00.30059
+503	7497383034	🔘 addclass_date:20260310	2026-03-09 12:18:01.131602
+504	1260212044	🔘 addclass_subject:2	2026-03-09 12:18:03.136315
+505	7497383034	🔘 addclass_period_type:sang	2026-03-09 12:18:03.989195
+506	1260212044	💬 1G	2026-03-09 12:18:05.289773
+507	7497383034	🔘 addclass_school:1	2026-03-09 12:18:06.898173
+508	1260212044	💬 1G	2026-03-09 12:18:08.458966
+509	7497383034	🔘 addclass_period:1	2026-03-09 12:18:09.568089
+510	7497383034	🔘 addclass_subject:1	2026-03-09 12:18:12.193878
+511	1260212044	🔘 addclass_period:1	2026-03-09 12:18:13.039855
+512	1260212044	🔘 addclass_subject:2	2026-03-09 12:18:15.63361
+513	7497383034	💬 1.6	2026-03-09 12:18:16.467358
+514	1260212044	💬 1G	2026-03-09 12:18:18.204255
+515	7497383034	🔘 addclass_continue	2026-03-09 12:18:19.467104
+516	7497383034	🔘 addclass_period:2	2026-03-09 12:18:21.752788
+517	7497383034	🔘 addclass_subject:1	2026-03-09 12:18:24.693677
+518	7497383034	💬 1.7	2026-03-09 12:18:29.930276
+519	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIcIWmuuf8f-6fFMp-zEZNGd_5i05TlAAJDAAMG_uETAaCi236qAcE6BA	2026-03-09 12:18:30.850732
+520	1260212044	🔘 📚 Lịch dạy	2026-03-09 12:18:32.351747
+521	7497383034	🔘 addclass_continue	2026-03-09 12:18:33.211204
+522	1260212044	🔘 classes_filter:current_week	2026-03-09 12:18:35.88565
+523	7497383034	🔘 addclass_period:3	2026-03-09 12:18:38.324304
+524	1260212044	🔘 menu:addclass	2026-03-09 12:18:39.548763
+525	7497383034	🔘 addclass_subject:1	2026-03-09 12:18:40.64845
+526	1260212044	🔘 addclass_date:20260313	2026-03-09 12:18:41.764725
+527	1260212044	🔘 addclass_period_type:chieu	2026-03-09 12:18:43.306751
+528	7497383034	💬 1.1	2026-03-09 12:18:44.19229
+529	1260212044	🔘 addclass_school:3	2026-03-09 12:18:45.663355
+530	7497383034	🔘 addclass_continue	2026-03-09 12:18:46.661597
+531	7497383034	🔘 addclass_period:4	2026-03-09 12:18:49.373176
+532	1260212044	🔘 addclass_period:1	2026-03-09 12:18:52.565352
+533	7497383034	🔘 addclass_subject:1	2026-03-09 12:18:53.420909
+534	1260212044	🔘 addclass_subject:2	2026-03-09 12:18:54.41385
+535	7497383034	💬 1.4	2026-03-09 12:18:55.406529
+536	1260212044	💬 1G	2026-03-09 12:18:57.27204
+537	1260212044	🔘 addclass_subject:2	2026-03-09 12:19:01.186031
+538	7497383034	🔘 addclass_done	2026-03-09 12:19:02.23938
+539	1260212044	💬 1G	2026-03-09 12:19:03.5625
+540	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIWTmmqrs8iw_Ku_U7QIFTMnadNbJTAAAJCAAMG_uETF0fOVaCwe286BA	2026-03-09 12:19:05.342172
+541	7497383034	🔘 addclass_school:1	2026-03-09 12:19:14.02138
+542	7497383034	🔘 addclass_period_type:chieu	2026-03-09 12:19:30.461899
+543	7497383034	🔘 addclass_school:1	2026-03-09 12:19:35.629774
+544	1260212044	🔘 📚 Lịch dạy	2026-03-09 12:19:40.598263
+545	1260212044	🔘 classes_filter:current_week	2026-03-09 12:19:44.270592
+546	1260212044	🔘 menu:addclass	2026-03-09 12:19:48.138378
+547	1260212044	🔘 addclass_date:20260313	2026-03-09 12:19:49.839208
+548	1260212044	🔘 addclass_period_type:chieu	2026-03-09 12:19:51.320881
+549	1260212044	🔘 addclass_school:3	2026-03-09 12:19:54.35361
+550	1260212044	🔘 addclass_period:1	2026-03-09 12:19:58.313455
+551	1260212044	🔘 addclass_subject:2	2026-03-09 12:20:02.433432
+552	1260212044	💬 1G	2026-03-09 12:20:03.883844
+553	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIcnGmuuxICev7lYniDxK_EDOaNweMkAAJIAAMG_uETcuL4EkDhlOQ6BA	2026-03-09 12:20:35.266746
+554	1260212044	🔘 📚 Lịch dạy	2026-03-09 12:20:37.316444
+555	1260212044	🔘 classes_filter:current_week	2026-03-09 12:20:40.784283
+556	1260212044	🔘 menu:addclass	2026-03-09 12:20:43.407906
+557	1260212044	🔘 addclass_date:20260313	2026-03-09 12:20:45.409085
+558	1260212044	🔘 addclass_period_type:chieu	2026-03-09 12:20:46.97459
+559	1260212044	🔘 addclass_school:3	2026-03-09 12:20:48.925982
+560	1260212044	🔘 addclass_period:1	2026-03-09 12:20:50.690041
+561	1260212044	🔘 addclass_subject:2	2026-03-09 12:20:52.472553
+562	1260212044	💬 1G	2026-03-09 12:20:57.801905
+563	7497383034	🔘 addclass_period:2	2026-03-09 12:22:12.037424
+564	7497383034	🎭 Sticker FileID:CAACAgUAAxkBAAIcqWmuu3tu0LZJBcHQHZYE5oEVOuTxAAI3AwACTzfgV4YhzMKlZdktOgQ	2026-03-09 12:22:20.143533
+565	7497383034	🔘 📚 Lịch dạy	2026-03-09 12:22:24.441486
+566	7497383034	🔘 classes_filter:current_week	2026-03-09 12:22:28.422346
+567	7497383034	🔘 menu:addclass	2026-03-09 12:22:32.956818
+568	7497383034	🔘 addclass_date:20260311	2026-03-09 12:22:56.165434
+569	7497383034	🔘 addclass_period_type:sang	2026-03-09 12:23:00.259372
+570	7497383034	🔘 addclass_school:1	2026-03-09 12:23:02.653167
+571	7497383034	🔘 addclass_period:2	2026-03-09 12:23:05.980432
+572	7497383034	🔘 addclass_subject:1	2026-03-09 12:23:11.756828
+573	7497383034	💬 1.2	2026-03-09 12:23:17.030913
+574	7497383034	🔘 addclass_continue	2026-03-09 12:23:19.606392
+575	7497383034	🔘 addclass_period:3	2026-03-09 12:23:24.116807
+576	7497383034	🔘 addclass_subject:1	2026-03-09 12:23:27.708779
+577	7497383034	💬 2.2	2026-03-09 12:23:29.362578
+578	7497383034	🔘 addclass_continue	2026-03-09 12:23:31.878366
+579	7497383034	🔘 addclass_period:4	2026-03-09 12:23:35.416522
+580	7497383034	🔘 addclass_subject:1	2026-03-09 12:23:38.790652
+581	7497383034	🔘 addclass_subject:1	2026-03-09 12:23:39.638325
+582	7497383034	💬 2.3	2026-03-09 12:23:41.255379
+583	7497383034	🔘 addclass_done	2026-03-09 12:23:47.53766
+584	7497383034	🔘 addclass_date:20260312	2026-03-09 12:23:59.952275
+585	7497383034	🔘 addclass_period_type:sang	2026-03-09 12:24:03.926574
+586	7497383034	🔘 addclass_school:1	2026-03-09 12:24:06.441283
+587	7497383034	🔘 addclass_period:1	2026-03-09 12:24:09.070928
+588	7497383034	🔘 addclass_subject:1	2026-03-09 12:24:11.118945
+589	7497383034	💬 1.6	2026-03-09 12:24:14.754391
+590	7497383034	🔘 addclass_continue	2026-03-09 12:24:16.986273
+591	7497383034	🔘 addclass_period:2	2026-03-09 12:24:21.63139
+592	7497383034	🔘 addclass_subject:1	2026-03-09 12:24:23.50467
+593	7497383034	💬 1.7	2026-03-09 12:24:27.093174
+594	7497383034	🔘 addclass_continue	2026-03-09 12:24:30.526155
+595	7497383034	🔘 addclass_period:3	2026-03-09 12:24:34.144165
+596	7497383034	🔘 addclass_subject:1	2026-03-09 12:24:36.084056
+597	7497383034	💬 1.1	2026-03-09 12:24:40.232875
+598	7497383034	🔘 addclass_continue	2026-03-09 12:24:42.803525
+599	7497383034	🔘 addclass_period:4	2026-03-09 12:24:46.5481
+600	7497383034	🔘 addclass_subject:1	2026-03-09 12:24:50.03161
+601	7497383034	💬 1.4	2026-03-09 12:24:51.763282
+602	7497383034	🔘 addclass_done	2026-03-09 12:24:57.474514
+603	7497383034	🎭 Sticker FileID:CAACAgUAAxkBAAIYTmmq7QmFAddAzq-QrLUwQYgx4ln-AAKiAgACJfXpV0SQpmzHkimVOgQ	2026-03-09 12:25:05.876028
+604	7497383034	🔘 📚 Lịch dạy	2026-03-09 12:25:10.615084
+605	7497383034	🔘 classes_filter:current_week	2026-03-09 12:25:14.592272
+606	7497383034	🔘 menu:addclass	2026-03-09 12:25:29.032046
+607	7497383034	🔘 addclass_date:20260312	2026-03-09 12:25:36.953624
+608	7497383034	🔘 addclass_period_type:chieu	2026-03-09 12:25:41.869088
+609	7497383034	🔘 addclass_school:1	2026-03-09 12:25:47.363048
+610	7497383034	🔘 addclass_period:2	2026-03-09 12:25:54.089672
+611	7497383034	🔘 addclass_subject:1	2026-03-09 12:25:56.484244
+612	7497383034	💬 2.5	2026-03-09 12:25:59.864889
+613	7497383034	🔘 addclass_subject:1	2026-03-09 12:26:07.486535
+614	7497383034	💬 2.5	2026-03-09 12:26:11.345784
+615	7497383034	🔘 addclass_school:4	2026-03-09 12:26:28.120686
+616	7497383034	🔘 addclass_period:1	2026-03-09 12:26:34.538777
+617	7497383034	🔘 addclass_subject:1	2026-03-09 12:26:38.403125
+618	7497383034	💬 1A2	2026-03-09 12:26:44.335388
+619	7497383034	🔘 addclass_continue	2026-03-09 12:26:47.063228
+620	7497383034	💬 2A2	2026-03-09 12:26:50.866049
+621	7497383034	🔘 addclass_period:2	2026-03-09 12:26:53.05868
+622	7497383034	🔘 addclass_subject:1	2026-03-09 12:26:55.822768
+623	7497383034	💬 2A2	2026-03-09 12:27:00.561056
+624	7497383034	🔘 addclass_continue	2026-03-09 12:27:02.650043
+625	7497383034	🔘 addclass_period:3	2026-03-09 12:27:04.963838
+626	7497383034	🔘 addclass_subject:1	2026-03-09 12:27:07.197916
+627	7497383034	💬 2A3	2026-03-09 12:27:12.359421
+628	7497383034	🔘 addclass_done	2026-03-09 12:27:14.987931
+629	7497383034	🎭 Sticker FileID:CAACAgUAAxkBAAIdCmmuvLkfPfBYkzj10HuG9xGYF2_NAALgAwAC2LTpVyZnNahxpJ0nOgQ	2026-03-09 12:27:37.459603
+630	7497383034	🔘 🗓️ Xem lịch	2026-03-09 12:28:09.162786
+631	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIRG2mpeV2WpkLRSD3BUDwKcJFzX9HjAAI6AAMG_uET_4YYEQpDUMc6BA	2026-03-09 12:28:18.682307
+632	1260212044	🔘 📚 Lịch dạy	2026-03-09 12:28:23.741227
+633	1260212044	🔘 classes_filter:current_week	2026-03-09 12:28:27.643039
+634	1260212044	🔘 menu:addclass	2026-03-09 12:28:32.240799
+635	1260212044	🔘 addclass_date:20260313	2026-03-09 12:28:34.418894
+636	1260212044	🔘 addclass_period_type:chieu	2026-03-09 12:28:35.813981
+637	1260212044	🔘 addclass_school:3	2026-03-09 12:28:37.781955
+638	1260212044	🔘 addclass_period:1	2026-03-09 12:28:40.589456
+639	1260212044	🔘 addclass_subject:2	2026-03-09 12:28:43.251567
+640	1260212044	💬 1G	2026-03-09 12:28:44.880732
+641	7497383034	🔘 📚 Lịch dạy	2026-03-09 12:28:49.147902
+642	7497383034	🔘 classes_filter:current_week	2026-03-09 12:28:53.112923
+643	7497383034	🔘 menu:addclass	2026-03-09 12:28:57.91969
+644	7497383034	🔘 addclass_date:20260313	2026-03-09 12:29:04.524345
+645	7497383034	🔘 addclass_period_type:chieu	2026-03-09 12:29:06.706237
+646	7497383034	🔘 addclass_school:3	2026-03-09 12:29:11.052667
+647	7497383034	🔘 addclass_period:1	2026-03-09 12:29:14.324885
+648	7497383034	🔘 addclass_subject:2	2026-03-09 12:29:18.002971
+649	7497383034	💬 1G	2026-03-09 12:29:24.050634
+650	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIcIWmuuf8f-6fFMp-zEZNGd_5i05TlAAJDAAMG_uETAaCi236qAcE6BA	2026-03-09 12:29:31.887052
+651	1260212044	🔘 📚 Lịch dạy	2026-03-09 12:29:33.295769
+652	1260212044	🔘 classes_filter:current_week	2026-03-09 12:29:37.125098
+653	1260212044	🔘 🗓️ Xem lịch	2026-03-09 12:29:38.798203
+654	7497383034	🎭 Sticker FileID:CAACAgUAAxkBAAIdK2muvUhRk-Z9A8e1jyv1foKf7zNxAAK0BQAC_5HhVy9BXhT8LrE-OgQ	2026-03-09 12:30:00.933385
+655	1260212044	🔘 ⏰ Khung giờ	2026-03-09 12:30:02.768091
+656	7497383034	🔘 📊 Xuất Excel	2026-03-09 12:30:12.415084
+657	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIYEGmq6qeOh_-EYqCbJWBU7USW8saxAAKOAAMG_uETmmYT8_-M5fE6BA	2026-03-09 12:35:56.802524
+658	1260212044	🔘 📚 Lịch dạy	2026-03-09 12:35:59.025105
+659	1260212044	🔘 classes_filter:current_week	2026-03-09 12:36:02.707924
+660	1260212044	🔘 menu:addclass	2026-03-09 12:36:06.325142
+661	1260212044	🔘 addclass_date:20260313	2026-03-09 12:36:08.337039
+662	1260212044	🔘 addclass_period_type:chieu	2026-03-09 12:36:10.200771
+663	1260212044	🔘 addclass_school:3	2026-03-09 12:36:12.306774
+664	1260212044	🔘 addclass_period:1	2026-03-09 12:36:17.513443
+665	1260212044	🔘 addclass_subject:2	2026-03-09 12:36:19.203734
+666	1260212044	💬 1G	2026-03-09 12:36:21.699279
+667	1260212044	🔘 addclass_continue	2026-03-09 12:36:23.181489
+668	1260212044	🔘 addclass_period:2	2026-03-09 12:36:24.906437
+669	1260212044	🔘 addclass_subject:2	2026-03-09 12:36:27.436795
+670	1260212044	💬 1E	2026-03-09 12:36:29.304776
+671	1260212044	🔘 addclass_continue	2026-03-09 12:36:31.594502
+672	1260212044	🔘 addclass_period:3	2026-03-09 12:36:33.649695
+673	1260212044	🔘 addclass_subject:2	2026-03-09 12:36:35.394462
+674	1260212044	💬 1B	2026-03-09 12:36:37.317219
+675	1260212044	🔘 addclass_done	2026-03-09 12:36:39.055682
+676	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAISE2mplQdGFwRQjHyGxz-qlBpvKpwbAAKMAAMG_uETsHHdwGXMHOc6BA	2026-03-09 12:36:42.740436
+677	1260212044	🔘 🗓️ Xem lịch	2026-03-09 12:36:44.078635
+678	1260212044	🔘 📖 Môn học	2026-03-09 12:36:50.895206
+679	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAITI2mpq-itlv21w7NHbMC-HxpbjAKrAAKGAAMG_uETGp6BOaO-nak6BA	2026-03-09 12:39:41.194198
+680	1260212044	🔘 🗓️ Xem lịch	2026-03-09 12:39:42.884919
+681	7497383034	🔘 📚 Lịch dạy	2026-03-09 12:44:02.677116
+682	7497383034	🔘 classes_filter:current_week	2026-03-09 12:44:07.225492
+683	7497383034	🔘 📊 Xuất Excel	2026-03-09 12:53:12.325185
+684	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAITkmmqSRMFXo_7CfrbhilHoy6X-BSIAAJqAAMG_uETR9ypzYsw8oo6BA	2026-03-09 13:27:17.023788
+685	1260212044	🔘 🗓️ Xem lịch	2026-03-09 13:27:18.976487
+686	1260212044	🔘 📊 Xuất Excel	2026-03-09 13:27:27.441673
+687	1260212044	🔘 🌊 Ping	2026-03-09 13:27:38.814433
+688	1260212044	🔘 🏫 Trường	2026-03-09 13:28:52.29825
+689	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIdW2muyxkV8lCZfuy-GR7_r3wGr2-fAAJ3AAMG_uET9uS2Ax95Fuk6BA	2026-03-09 13:28:57.562362
+690	1260212044	🔘 📚 Lịch dạy	2026-03-09 13:29:00.452649
+691	1260212044	🔘 ⏰ Khung giờ	2026-03-09 13:29:10.903586
+692	1260212044	🔘 📚 Lịch dạy	2026-03-09 13:30:16.960034
+693	1260212044	🔘 classes_filter:all	2026-03-09 13:30:20.861316
+694	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIdZGmuy83hJKbJajLOB39aykTvB0GVAAJuAAMG_uETH2PLoFa0rPQ6BA	2026-03-09 13:31:57.705486
+695	1260212044	🔘 📚 Lịch dạy	2026-03-09 13:31:58.898502
+696	1260212044	🔘 📚 Lịch dạy	2026-03-09 13:32:02.612987
+697	1260212044	🔘 classes_filter:current_week	2026-03-09 13:32:06.355179
+698	1260212044	🔘 classes_filter:all	2026-03-09 13:32:14.040905
+699	1260212044	🎭 Sticker FileID:CAACAgUAAxkBAAIdammuzFfI7bIyvvOQSsRhbsxSw8LWAALqHwACqCppVay96nDvJ4S5OgQ	2026-03-09 13:34:15.579041
+700	1260212044	🔘 📚 Lịch dạy	2026-03-09 13:34:19.054657
+701	1260212044	🎭 Sticker FileID:CAACAgUAAxkBAAIdbWmuzNMiEh2-D3cJvyfBhnekGxDmAAJPIAACjKBpVT8Fypfh2IJXOgQ	2026-03-09 13:37:15.33545
+702	1260212044	🔘 🗓️ Xem lịch	2026-03-09 13:37:29.80129
+703	1260212044	🎭 Sticker FileID:CAACAgUAAxkBAAIdcGmuzfmu2Llb9AABUjRBWIyPTqs_VgACbRsAAl0DaFU_5edfjxnyszoE	2026-03-09 13:41:13.522428
+704	1260212044	🔘 🗓️ Xem lịch	2026-03-09 13:41:25.181637
+705	1260212044	🔘 📚 Lịch dạy	2026-03-09 13:41:46.023861
+706	1260212044	🔘 📚 Lịch dạy	2026-03-09 13:41:57.280988
+707	1260212044	🔘 menu:addclass	2026-03-09 13:42:11.635666
+708	1260212044	🔘 📚 Lịch dạy	2026-03-09 13:42:34.760314
+709	1260212044	🎭 Sticker FileID:CAACAgUAAxkBAAIdd2muzmtvTnIp43-sBdZFcP7ny_6TAAJWGwAC--hoVQJqVOU89kInOgQ	2026-03-09 13:43:08.027324
+710	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIdeWmuzt1vcfxfsDxvleht-9kL3uSNAAJFGwACWjJgUw5J5nudb_XEOgQ	2026-03-09 13:45:06.481581
+711	1260212044	🔘 📚 Lịch dạy	2026-03-09 13:45:33.447697
+712	1260212044	🔘 📚 Lịch dạy	2026-03-09 13:45:40.93933
+713	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIZ4WmsWkTX1E_nFssQLH6LwMy8OyOEAAJbAAMG_uETqD_Ct7eGXzU6BA	2026-03-09 13:46:53.721561
+714	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIWnWmqwm7Yu7y6oKOpD3nUURsdSao8AAJgAAMG_uETi2GPeC09WUk6BA	2026-03-09 13:48:46.790198
+715	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIR-mmpk1UQ6GMdnmETdHwd66hdaCKQAAKDAAMG_uETuJZqbtcu28M6BA	2026-03-09 13:51:36.599572
+716	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIdg2mu0NHzvt76V3xIJ664voIvS70KAAJ-AAMG_uETIygGr5iomAo6BA	2026-03-09 13:53:29.288319
+717	1260212044	🔘 📚 Lịch dạy	2026-03-09 13:53:39.867972
+718	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIdhmmu0sYQ7VUv6tIeaRHvqHwQIAqGAAJnAAMG_uETQ7942g2M19A6BA	2026-03-09 14:02:30.201675
+719	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIdh2mu0tZ2w_-rM1TmaTnQvBn8aRiUAAJPAAMG_uET1jjIAt718Ss6BA	2026-03-09 14:02:30.634186
+720	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIZzmmsWKshiB_aNXMNRKN7_hXCwJTDAAJcAAMG_uETQheJLrEnI9Y6BA	2026-03-09 14:02:34.473327
+721	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:02:37.472613
+722	1260212044	🔘 🏫 Trường	2026-03-09 14:02:48.888388
+723	1260212044	🔘 ⏰ Khung giờ	2026-03-09 14:02:52.155521
+724	1260212044	🔘 📊 Xuất Excel	2026-03-09 14:02:55.614574
+725	1260212044	🔘 📖 Môn học	2026-03-09 14:02:59.075589
+726	1260212044	🔘 👤 Người dùng	2026-03-09 14:03:03.524756
+727	1260212044	🔘 🌊 Ping	2026-03-09 14:03:04.812451
+728	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIdk2mu0xulpxM70TL8LynW_l8_Va9mAAJYAAMG_uETwOfply1kiWw6BA	2026-03-09 14:03:10.138048
+729	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:03:15.499592
+730	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:03:31.038594
+731	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAITjGmqSD8Y65zNCqOpSND-Wamk1z2CAAJXAAMG_uETxwp0UrEzya06BA	2026-03-09 14:07:14.159326
+732	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:07:15.873611
+733	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:07:43.746306
+734	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAITcGmqI9_VbziZF3HytjHW_9n8lJAWAAJSAAMG_uETenxL9kRFjag6BA	2026-03-09 14:07:47.922425
+735	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:07:50.167156
+736	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIT-2mqUdkIRKc2C3aTydT2zoNnc_MXAAJaAAMG_uETqLvNmdl1a986BA	2026-03-09 14:09:31.416635
+737	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIZx2msV_ERWm2-4arOP_2WJ07YJ0VVAAJeAAMG_uETZl5QmOL0a3k6BA	2026-03-09 14:09:31.85464
+738	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:09:34.380948
+739	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:09:45.64123
+740	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIdh2mu0tZ2w_-rM1TmaTnQvBn8aRiUAAJPAAMG_uET1jjIAt718Ss6BA	2026-03-09 14:09:49.111703
+741	1260212044	🔘 🏫 Trường	2026-03-09 14:09:50.933385
+742	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:09:53.804908
+743	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIZ4WmsWkTX1E_nFssQLH6LwMy8OyOEAAJbAAMG_uETqD_Ct7eGXzU6BA	2026-03-09 14:11:09.838649
+744	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:11:11.263446
+745	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:11:19.367814
+746	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIT-2mqUdkIRKc2C3aTydT2zoNnc_MXAAJaAAMG_uETqLvNmdl1a986BA	2026-03-09 14:11:22.894223
+747	1260212044	🔘 🏫 Trường	2026-03-09 14:11:24.765515
+748	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:11:27.697703
+749	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIdt2mu1VYStPLIga8vFq2zlxBmMz12AAJUAAMG_uETx2icpyt4Tvk6BA	2026-03-09 14:12:42.650194
+750	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:12:45.171749
+751	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:12:55.080174
+752	1260212044	🔘 🏫 Trường	2026-03-09 14:12:57.893718
+753	1260212044	🔘 ⏰ Khung giờ	2026-03-09 14:13:02.075695
+754	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAITjGmqSD8Y65zNCqOpSND-Wamk1z2CAAJXAAMG_uETxwp0UrEzya06BA	2026-03-09 14:13:03.845372
+755	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:13:05.172768
+756	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIQx2mpVBEiUGUqAZQNi_PhT7NIZH9wAAJTAAMG_uETg_JT5ApbbQE6BA	2026-03-09 14:13:22.201366
+757	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:13:23.87037
+758	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIdk2mu0xulpxM70TL8LynW_l8_Va9mAAJYAAMG_uETwOfply1kiWw6BA	2026-03-09 14:15:10.675859
+759	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:15:11.864749
+760	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIdh2mu0tZ2w_-rM1TmaTnQvBn8aRiUAAJPAAMG_uET1jjIAt718Ss6BA	2026-03-09 14:23:11.745492
+761	1260212044	🔘 🏫 Trường	2026-03-09 14:23:13.637969
+762	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:23:16.180864
+763	1260212044	🔘 ⏰ Khung giờ	2026-03-09 14:23:25.259327
+764	1260212044	🔘 📖 Môn học	2026-03-09 14:23:26.754474
+765	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIdt2mu1VYStPLIga8vFq2zlxBmMz12AAJUAAMG_uETx2icpyt4Tvk6BA	2026-03-09 14:23:34.081365
+766	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:23:35.462817
+767	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAITcGmqI9_VbziZF3HytjHW_9n8lJAWAAJSAAMG_uETenxL9kRFjag6BA	2026-03-09 14:23:40.684372
+768	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:23:42.134766
+769	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIZ3GmsWeFK0hfzrbWezWTDeGqnohnPAAJfAAMG_uETB3oXAbAfvuk6BA	2026-03-09 14:23:44.895541
+770	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:23:46.090381
+771	1260212044	💬 hihi	2026-03-09 14:23:48.693126
+772	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:23:50.014396
+773	1260212044	🔘 menu:addclass	2026-03-09 14:23:58.01455
+774	1260212044	🔘 addclass_date:20260309	2026-03-09 14:24:03.515444
+775	1260212044	🔘 addclass_period_type:sang	2026-03-09 14:24:11.339856
+776	1260212044	🔘 addclass_school:1	2026-03-09 14:24:13.27953
+777	1260212044	🔘 addclass_period:1	2026-03-09 14:24:16.097081
+778	1260212044	🔘 addclass_subject:1	2026-03-09 14:24:18.670594
+779	1260212044	💬 1	2026-03-09 14:24:22.15911
+780	1260212044	🔘 addclass_continue	2026-03-09 14:24:23.762796
+781	1260212044	🔘 addclass_period:2	2026-03-09 14:24:27.889508
+782	1260212044	🔘 addclass_subject:2	2026-03-09 14:24:30.495637
+783	1260212044	💬 2	2026-03-09 14:24:32.123967
+784	1260212044	🔘 addclass_continue	2026-03-09 14:24:33.360242
+785	1260212044	🔘 addclass_done	2026-03-09 14:24:36.719317
+786	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIT-2mqUdkIRKc2C3aTydT2zoNnc_MXAAJaAAMG_uETqLvNmdl1a986BA	2026-03-09 14:24:41.951314
+787	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:24:46.294782
+788	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:24:50.549663
+789	1260212044	🔘 menu:delclass	2026-03-09 14:24:56.559306
+790	1260212044	🔘 delclass_pick_date:20260309	2026-03-09 14:25:00.15969
+791	1260212044	🔘 delclass_pick_period:sang	2026-03-09 14:25:02.116786
+792	1260212044	🔘 delclass_pick_slot:1:1	2026-03-09 14:25:13.613114
+793	1260212044	🔘 class_delete_confirm:yes	2026-03-09 14:25:18.479308
+794	1260212044	🔘 delclass_pick_period:sang	2026-03-09 14:25:21.914719
+795	1260212044	🔘 delclass_pick_slot:1:2	2026-03-09 14:25:23.514953
+796	1260212044	🔘 class_delete_confirm:yes	2026-03-09 14:25:25.226633
+797	1260212044	💬 /	2026-03-09 14:25:42.344669
+798	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:25:43.718349
+799	1260212044	🔘 🏫 Trường	2026-03-09 14:29:23.231603
+800	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:29:27.536702
+801	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:29:30.959435
+802	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIZ3GmsWeFK0hfzrbWezWTDeGqnohnPAAJfAAMG_uETB3oXAbAfvuk6BA	2026-03-09 14:29:34.953273
+803	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:29:36.546592
+804	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAId_Gmu2WbJpmiMdm3qPuM94ZamFh3MAAJpAAMG_uETYa6uJwsuIes6BA	2026-03-09 14:29:59.241665
+805	1260212044	🔘 👤 Người dùng	2026-03-09 14:30:02.034664
+806	1260212044	🔘 👤 Người dùng	2026-03-09 14:31:25.335598
+807	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIVGGmqeNBY1phIbASqmz0XUKOM7yjQAAJjAAMG_uEThxI958Qqr5Q6BA	2026-03-09 14:36:25.872413
+808	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:36:27.624919
+809	1260212044	🔘 menu:addclass	2026-03-09 14:36:30.083981
+810	1260212044	🔘 addclass_date:20260309	2026-03-09 14:36:32.230849
+811	1260212044	🔘 addclass_period_type:sang	2026-03-09 14:36:33.794522
+812	1260212044	🔘 addclass_school:1	2026-03-09 14:36:40.855637
+813	1260212044	🔘 addclass_period:1	2026-03-09 14:36:42.704139
+814	1260212044	🔘 addclass_subject:2	2026-03-09 14:36:44.466038
+815	1260212044	💬 1	2026-03-09 14:36:46.391097
+816	1260212044	🔘 addclass_continue	2026-03-09 14:36:48.003957
+817	1260212044	🔘 addclass_period:2	2026-03-09 14:36:49.545682
+818	1260212044	🔘 addclass_subject:2	2026-03-09 14:36:51.259095
+819	1260212044	💬 2	2026-03-09 14:36:53.081188
+820	1260212044	🔘 addclass_done	2026-03-09 14:36:54.71321
+821	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIZ4WmsWkTX1E_nFssQLH6LwMy8OyOEAAJbAAMG_uETqD_Ct7eGXzU6BA	2026-03-09 14:37:20.333145
+822	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:37:22.293433
+823	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:37:37.218708
+824	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIdt2mu1VYStPLIga8vFq2zlxBmMz12AAJUAAMG_uETx2icpyt4Tvk6BA	2026-03-09 14:37:40.307399
+825	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIdt2mu1VYStPLIga8vFq2zlxBmMz12AAJUAAMG_uETx2icpyt4Tvk6BA	2026-03-09 14:37:40.736789
+826	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIdt2mu1VYStPLIga8vFq2zlxBmMz12AAJUAAMG_uETx2icpyt4Tvk6BA	2026-03-09 14:37:41.175885
+827	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:37:42.552944
+828	1260212044	🔘 menu:delclass	2026-03-09 14:37:47.362269
+829	1260212044	🔘 delclass_pick_date:20260309	2026-03-09 14:37:50.314591
+830	1260212044	🔘 delclass_pick_period:sang	2026-03-09 14:37:51.986909
+831	1260212044	🔘 delclass_pick_slot:1:1	2026-03-09 14:37:54.024124
+832	1260212044	🔘 class_delete_confirm:yes	2026-03-09 14:37:55.622429
+833	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIZx2msV_ERWm2-4arOP_2WJ07YJ0VVAAJeAAMG_uETZl5QmOL0a3k6BA	2026-03-09 14:37:58.539527
+834	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:38:00.377618
+835	1260212044	🔘 menu:delclass	2026-03-09 14:38:11.481194
+836	1260212044	🔘 delclass_pick_date:20260309	2026-03-09 14:38:13.474721
+837	1260212044	🔘 delclass_pick_period:sang	2026-03-09 14:38:15.465911
+838	1260212044	🔘 delclass_pick_slot:1:2	2026-03-09 14:38:17.183137
+839	1260212044	🔘 class_delete_confirm:yes	2026-03-09 14:38:19.21299
+840	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIZ4WmsWkTX1E_nFssQLH6LwMy8OyOEAAJbAAMG_uETqD_Ct7eGXzU6BA	2026-03-09 14:38:20.834799
+841	1260212044	🔘 ⏰ Khung giờ	2026-03-09 14:38:25.140648
+842	1260212044	🔘 ⏰ Khung giờ	2026-03-09 14:38:30.50146
+843	1260212044	🔘 📖 Môn học	2026-03-09 14:38:33.92878
+844	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIQx2mpVBEiUGUqAZQNi_PhT7NIZH9wAAJTAAMG_uETg_JT5ApbbQE6BA	2026-03-09 14:38:36.903102
+845	1260212044	🔘 📖 Môn học	2026-03-09 14:38:38.482346
+846	1260212044	🔘 ⏰ Khung giờ	2026-03-09 14:38:44.749736
+847	1260212044	🔘 🏫 Trường	2026-03-09 14:38:47.365439
+848	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:38:52.140031
+849	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIeNGmu24bIUfHAP-3Bth-nyCHVvfgqAAJOAAMG_uETNAjEQU8QA0c6BA	2026-03-09 14:39:03.219583
+850	1260212044	🔘 📚 Lịch dạy	2026-03-09 14:39:05.183317
+851	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIdZGmuy83hJKbJajLOB39aykTvB0GVAAJuAAMG_uETH2PLoFa0rPQ6BA	2026-03-09 15:00:04.40354
+852	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIeOWmu4JjSijbbtCl3JZaI0FK8xXzNAAJ2AAMG_uETykFP1l9i6vM6BA	2026-03-09 15:00:41.161653
+853	1260212044	🔘 📚 Lịch dạy	2026-03-09 15:00:42.879319
+854	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIT3mmqTgbqfvEJ395n3J2bTr_L3sRMAAJvAAMG_uETGZn3lvBYLL06BA	2026-03-09 15:02:13.746942
+855	1260212044	🔘 🗄️ Backup ngay	2026-03-09 15:02:16.420954
+856	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIdW2muyxkV8lCZfuy-GR7_r3wGr2-fAAJ3AAMG_uET9uS2Ax95Fuk6BA	2026-03-09 15:08:14.334956
+857	1260212044	🔘 🗄️ Backup ngay	2026-03-09 15:08:16.576836
+858	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIdg2mu0NHzvt76V3xIJ664voIvS70KAAJ-AAMG_uETIygGr5iomAo6BA	2026-03-09 15:09:24.893963
+859	1260212044	🔘 🗄️ Backup ngay	2026-03-09 15:09:26.677978
+860	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIQ72mpc1sp87xQVyCJRvouXQHn11a5AAJ7AAMG_uET9_j5aCuV3S46BA	2026-03-09 15:15:51.552652
+861	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIdg2mu0NHzvt76V3xIJ664voIvS70KAAJ-AAMG_uETIygGr5iomAo6BA	2026-03-09 15:15:51.990738
+862	1260212044	🎭 Sticker FileID:CAACAgQAAxkBAAIQ72mpc1sp87xQVyCJRvouXQHn11a5AAJ7AAMG_uET9_j5aCuV3S46BA	2026-03-09 15:19:43.137676
+863	1260212044	🔘 📚 Lịch dạy	2026-03-09 15:19:44.654641
+864	1260212044	🔘 🗄️ Backup ngay	2026-03-09 15:19:47.500995
+\.
+
+
+--
+-- Data for Name: schedules; Type: TABLE DATA; Schema: public; Owner: ct
+--
+
+COPY public.schedules (id, school_id, slot_number, class_date, class_id, subject_id, created_at, session) FROM stdin;
+2	2	1	2026-03-09	2	1	2026-03-09 12:10:30.123351	Chiều
+3	2	3	2026-03-09	4	1	2026-03-09 12:10:48.74947	Chiều
+6	2	1	2026-03-10	7	2	2026-03-09 12:12:32.962371	Chiều
+7	2	2	2026-03-10	8	2	2026-03-09 12:12:49.716933	Chiều
+9	2	3	2026-03-10	9	2	2026-03-09 12:13:06.52014	Chiều
+11	4	1	2026-03-11	10	1	2026-03-09 12:13:51.153419	Chiều
+12	4	2	2026-03-11	11	1	2026-03-09 12:14:03.899697	Chiều
+13	4	3	2026-03-11	12	1	2026-03-09 12:14:14.515907	Chiều
+23	3	1	2026-03-13	20	2	2026-03-09 12:17:29.207024	Sáng
+24	3	2	2026-03-13	21	2	2026-03-09 12:17:36.712342	Sáng
+27	1	1	2026-03-10	1	1	2026-03-09 12:18:16.918094	Sáng
+29	1	2	2026-03-10	14	1	2026-03-09 12:18:30.42003	Sáng
+30	1	3	2026-03-10	15	1	2026-03-09 12:18:44.631918	Sáng
+31	1	4	2026-03-10	16	1	2026-03-09 12:18:55.861282	Sáng
+8	1	2	2026-03-11	3	1	2026-03-09 12:13:00.053744	Sáng
+10	1	3	2026-03-11	5	1	2026-03-09 12:13:07.127963	Sáng
+5	1	4	2026-03-11	6	1	2026-03-09 12:11:38.089539	Sáng
+15	1	1	2026-03-12	1	1	2026-03-09 12:14:41.60422	Sáng
+16	1	2	2026-03-12	14	1	2026-03-09 12:14:53.380964	Sáng
+17	1	3	2026-03-12	15	1	2026-03-09 12:15:03.727635	Sáng
+18	1	4	2026-03-12	16	1	2026-03-09 12:15:13.449714	Sáng
+45	4	1	2026-03-12	10	1	2026-03-09 12:26:44.778311	Chiều
+21	4	2	2026-03-12	11	1	2026-03-09 12:16:34.038149	Chiều
+22	4	3	2026-03-12	12	1	2026-03-09 12:16:48.008594	Chiều
+50	3	1	2026-03-13	22	2	2026-03-09 12:36:21.677439	Chiều
+51	3	2	2026-03-13	23	2	2026-03-09 12:36:29.280191	Chiều
+52	3	3	2026-03-13	24	2	2026-03-09 12:36:37.290426	Chiều
+\.
+
+
+--
+-- Data for Name: school_slots; Type: TABLE DATA; Schema: public; Owner: ct
+--
+
+COPY public.school_slots (id, school_id, session, slot_number, time_range, created_at) FROM stdin;
+1	1	Sáng	1	07:30-08:05	2026-03-09 07:39:54.12657
+2	1	Sáng	2	08:10-08:45	2026-03-09 07:40:15.517729
+3	1	Sáng	3	09:10-09:45	2026-03-09 07:40:42.832444
+4	1	Sáng	4	09:50-10:25	2026-03-09 07:41:07.84072
+5	2	Chiều	1	13:45-14:25	2026-03-09 08:29:41.666478
+8	2	Chiều	2	14:30-15:05	2026-03-09 08:34:36.628122
+9	2	Chiều	3	15:45-16:25	2026-03-09 11:43:15.85421
+10	1	Chiều	1	14:00-14:35	2026-03-09 11:48:16.558474
+12	1	Chiều	2	14:40-15:15	2026-03-09 11:50:23.461277
+14	1	Chiều	3	15:45-16:20	2026-03-09 11:52:59.334488
+15	3	Sáng	1	07:30-08:05	2026-03-09 12:01:36.529072
+17	3	Sáng	3	09:10-09:45	2026-03-09 12:02:04.124741
+18	3	Sáng	2	08:10-08:45	2026-03-09 12:02:42.955547
+22	3	Sáng	4	09:50-10:25	2026-03-09 12:03:30.834873
+23	3	Chiều	1	14:00-14:35	2026-03-09 12:04:45.36469
+24	3	Chiều	2	14:40-15:15	2026-03-09 12:05:24.933881
+25	3	Chiều	3	15:45-16:20	2026-03-09 12:05:46.414479
+26	4	Chiều	1	14:00-14:40	2026-03-09 12:06:33.10033
+27	4	Chiều	2	14:45-15:25	2026-03-09 12:06:45.975224
+28	4	Chiều	3	15:50-16:30	2026-03-09 12:07:04.020724
+\.
+
+
+--
+-- Data for Name: schools; Type: TABLE DATA; Schema: public; Owner: ct
+--
+
+COPY public.schools (id, name, province, color) FROM stdin;
+1	TH KIM ĐỒNG	VŨNG TÀU	#FF66CC
+2	TH LONG HƯƠNG	BÀ RỊA	#FFD700
+3	TH LÊ LỢI	VŨNG TÀU	#00CC99
+4	TH KIM DINH	BÀ RỊA	#F4B083
+\.
+
+
+--
+-- Data for Name: subjects; Type: TABLE DATA; Schema: public; Owner: ct
+--
+
+COPY public.subjects (id, name, created_at) FROM stdin;
+1	KNS	2026-03-09 12:08:03.876181
+2	CDS	2026-03-09 12:08:11.502728
+3	STEAM	2026-03-09 12:08:17.43847
+\.
+
+
+--
+-- Data for Name: users; Type: TABLE DATA; Schema: public; Owner: ct
+--
+
+COPY public.users (user_id, username, role) FROM stdin;
+1260212044	✧ Chéng	a
+7497383034	✧ T	a
+\.
+
+
+--
+-- Name: audit_logs_id_seq; Type: SEQUENCE SET; Schema: public; Owner: ct
+--
+
+SELECT pg_catalog.setval('public.audit_logs_id_seq', 31, true);
+
+
+--
+-- Name: classes_id_seq; Type: SEQUENCE SET; Schema: public; Owner: ct
+--
+
+SELECT pg_catalog.setval('public.classes_id_seq', 26, true);
+
+
+--
+-- Name: messages_id_seq; Type: SEQUENCE SET; Schema: public; Owner: ct
+--
+
+SELECT pg_catalog.setval('public.messages_id_seq', 864, true);
+
+
+--
+-- Name: schedules_id_seq; Type: SEQUENCE SET; Schema: public; Owner: ct
+--
+
+SELECT pg_catalog.setval('public.schedules_id_seq', 56, true);
+
+
+--
+-- Name: school_slots_id_seq; Type: SEQUENCE SET; Schema: public; Owner: ct
+--
+
+SELECT pg_catalog.setval('public.school_slots_id_seq', 28, true);
+
+
+--
+-- Name: schools_id_seq; Type: SEQUENCE SET; Schema: public; Owner: ct
+--
+
+SELECT pg_catalog.setval('public.schools_id_seq', 1, false);
+
+
+--
+-- Name: subjects_id_seq; Type: SEQUENCE SET; Schema: public; Owner: ct
+--
+
+SELECT pg_catalog.setval('public.subjects_id_seq', 3, true);
+
+
+--
+-- Name: audit_logs audit_logs_pkey; Type: CONSTRAINT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.audit_logs
+    ADD CONSTRAINT audit_logs_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: classes classes_pkey; Type: CONSTRAINT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.classes
+    ADD CONSTRAINT classes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: classes classes_school_id_name_key; Type: CONSTRAINT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.classes
+    ADD CONSTRAINT classes_school_id_name_key UNIQUE (school_id, name);
+
+
+--
+-- Name: media_cache media_cache_pkey; Type: CONSTRAINT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.media_cache
+    ADD CONSTRAINT media_cache_pkey PRIMARY KEY (cache_key);
+
+
+--
+-- Name: messages messages_pkey; Type: CONSTRAINT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.messages
+    ADD CONSTRAINT messages_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: schedules schedules_pkey; Type: CONSTRAINT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.schedules
+    ADD CONSTRAINT schedules_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: schedules schedules_unique; Type: CONSTRAINT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.schedules
+    ADD CONSTRAINT schedules_unique UNIQUE (school_id, slot_number, class_date, session);
+
+
+--
+-- Name: school_slots school_slots_pkey; Type: CONSTRAINT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.school_slots
+    ADD CONSTRAINT school_slots_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: school_slots school_slots_school_id_session_slot_number_key; Type: CONSTRAINT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.school_slots
+    ADD CONSTRAINT school_slots_school_id_session_slot_number_key UNIQUE (school_id, session, slot_number);
+
+
+--
+-- Name: schools schools_name_province_key; Type: CONSTRAINT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.schools
+    ADD CONSTRAINT schools_name_province_key UNIQUE (name, province);
+
+
+--
+-- Name: schools schools_pkey; Type: CONSTRAINT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.schools
+    ADD CONSTRAINT schools_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: subjects subjects_name_key; Type: CONSTRAINT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.subjects
+    ADD CONSTRAINT subjects_name_key UNIQUE (name);
+
+
+--
+-- Name: subjects subjects_pkey; Type: CONSTRAINT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.subjects
+    ADD CONSTRAINT subjects_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: users users_pkey; Type: CONSTRAINT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.users
+    ADD CONSTRAINT users_pkey PRIMARY KEY (user_id);
+
+
+--
+-- Name: classes classes_school_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.classes
+    ADD CONSTRAINT classes_school_id_fkey FOREIGN KEY (school_id) REFERENCES public.schools(id) ON DELETE CASCADE;
+
+
+--
+-- Name: schedules schedules_class_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.schedules
+    ADD CONSTRAINT schedules_class_id_fkey FOREIGN KEY (class_id) REFERENCES public.classes(id) ON DELETE CASCADE;
+
+
+--
+-- Name: schedules schedules_school_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.schedules
+    ADD CONSTRAINT schedules_school_id_fkey FOREIGN KEY (school_id) REFERENCES public.schools(id) ON DELETE CASCADE;
+
+
+--
+-- Name: schedules schedules_subject_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.schedules
+    ADD CONSTRAINT schedules_subject_id_fkey FOREIGN KEY (subject_id) REFERENCES public.subjects(id) ON DELETE SET NULL;
+
+
+--
+-- Name: school_slots school_slots_school_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: ct
+--
+
+ALTER TABLE ONLY public.school_slots
+    ADD CONSTRAINT school_slots_school_id_fkey FOREIGN KEY (school_id) REFERENCES public.schools(id) ON DELETE CASCADE;
+
+
+--
+-- PostgreSQL database dump complete
+--
+
+\unrestrict rDubtQAU3z5AMqyq6fCuiFzozj02DI7La03WivsZynoytIykuwETVGNyG960YSP
+
