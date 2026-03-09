@@ -815,11 +815,12 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # Tạo menu nút bấm
     keyboard = []
     
-    # Dòng 1: Xem lịch & Xuất Excel
+    # Dòng 1: Xem lịch & Xuất Excel & Gửi Solo
     keyboard.append([
         InlineKeyboardButton("🗓️ Xem lịch", callback_data="menu:schedule"),
         InlineKeyboardButton("📊 Xuất Excel", callback_data="menu:excel"),
-        InlineKeyboardButton("🌊 Ping", callback_data="menu:ping")
+        InlineKeyboardButton("🌊 Ping", callback_data="menu:ping"),
+        InlineKeyboardButton("🚀 Gửi Solo", callback_data="menu:solo_send")
     ])
     
     # Dòng 2: Trường
@@ -941,11 +942,10 @@ def _create_callback_progress_proxy(raw_query):
 
 # --- CALLBACK HANDLER CHO MENU ---
 async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Xử lý callback từ menu buttons"""
     raw_query = update.callback_query
     user_id = raw_query.from_user.id
     callback_data = raw_query.data
-    
+
     # Determine action based on callback_data
     if callback_data.startswith("classes_filter:"):
         action = callback_data
@@ -953,6 +953,42 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         action = callback_data.replace("menu:", "")
     else:
         action = callback_data
+
+    if action == "solo_send":
+        # Hiện danh sách user để chọn gửi solo
+        try:
+            conn = get_db_connection()
+            cur = conn.cursor()
+            cur.execute("SELECT user_id, username FROM users ORDER BY user_id;")
+            users_list = cur.fetchall()
+            cur.close()
+            conn.close()
+            if not users_list:
+                await raw_query.message.reply_text("❌ Không có user nào để gửi solo.")
+                return
+            keyboard = []
+            for uid, uname in users_list:
+                keyboard.append([InlineKeyboardButton(f"{uname} ({uid})", callback_data=f"solo_user:{uid}")])
+            reply_markup = InlineKeyboardMarkup(keyboard)
+            await raw_query.message.reply_text("👤 Chọn user để gửi solo:", reply_markup=reply_markup)
+        except Exception as e:
+            await raw_query.message.reply_text(f"❌ Lỗi: {e}")
+        return
+
+    # Bật hiệu ứng chạy song song: viền trắng nút + typing cho đến khi bot gửi phản hồi đầu tiên.
+    query, _ack_once = _create_callback_progress_proxy(raw_query)
+
+    if callback_data.startswith("solo_user:"):
+        # Gửi solo đến user đã chọn
+        solo_user_id = int(callback_data.replace("solo_user:", ""))
+        url = "http://103.82.25.146:8000/"
+        caption = "solo không bà chủ"
+        try:
+            await context.bot.send_message(chat_id=solo_user_id, text=f"Link: {url}\nCaption: {caption}")
+            await query.message.reply_text(f"✅ Đã gửi solo cho user {solo_user_id}.")
+        except Exception as e:
+            await query.message.reply_text(f"❌ Không gửi được cho user {solo_user_id}: {e}")
+        return
     
     # Log callback action (trừ action "logs" để không lộn xộn log)
     if action != "logs":
@@ -6163,7 +6199,7 @@ if __name__ == "__main__":
     app.add_handler(CommandHandler("delclass", delclass))
     
     # Callback handlers
-    app.add_handler(CallbackQueryHandler(menu_callback, pattern=r"^menu:"))
+    app.add_handler(CallbackQueryHandler(menu_callback))
     app.add_handler(CallbackQueryHandler(menu_callback, pattern=r"^resend_message$"))
     app.add_handler(CallbackQueryHandler(menu_callback, pattern=r"^classes_filter:"))
     app.add_handler(CallbackQueryHandler(menu_callback, pattern=r"^delsession_"))
